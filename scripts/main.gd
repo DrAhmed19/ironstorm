@@ -1,0 +1,620 @@
+extends Node3D
+## القاعدة الأساسية: خريطة، فرق، نقاط سيطرة، موارد، غطاء، وعدو آلي.
+
+const SoldierScript := preload("res://scripts/soldier.gd")
+const CamScript := preload("res://scripts/cam.gd")
+const UIScript := preload("res://scripts/ui.gd")
+
+const COST := 100.0
+const PROD_TIME := 6.0
+const MAX_SQUADS := 6
+const RANGE := 26.0
+const CAP_R := 7.0
+const TICKETS := 400.0
+
+var demo := false
+var ready_ok := false
+var game_over := false
+var nav_region: NavigationRegion3D
+var nav_map: RID
+var cam_rig
+var ui
+var fx_mesh: ImmediateMesh
+var squads: Array = []
+var points: Array = []
+var cover_spots: Array = []
+var mp := [150.0, 150.0]
+var tickets := [TICKETS, TICKETS]
+var prod := [-1.0, -1.0]
+var hq := [Vector3(-46, 0, 46), Vector3(46, 0, -46)]
+var col := [Color(0.25, 0.5, 1.0), Color(0.95, 0.25, 0.2)]
+var selected = null
+var ai_t := 0.0
+var next_id := 1
+var tracers: Array = []
+var markers: Array = []
+var mats := {}
+var touches := {}
+var tap_start := Vector2.ZERO
+var tap_moved := false
+var multi := false
+var mouse_down := false
+var rmouse_down := false
+var demo_t := 0.0
+
+# ---------------------------------------------------------------- setup
+
+func smat(c: Color, unshaded := false) -> StandardMaterial3D:
+	var key := c.to_html() + str(unshaded)
+	if mats.has(key):
+		return mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 0.9
+	if unshaded:
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if c.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mats[key] = m
+	return m
+
+func _ready() -> void:
+	demo = "--demo" in OS.get_cmdline_user_args()
+	if demo:
+		seed(7)
+	else:
+		randomize()
+	_env()
+	_build_map()
+	cam_rig = CamScript.new()
+	add_child(cam_rig)
+	cam_rig.setup(Vector3(-30, 0, 30))
+	ui = UIScript.new()
+	add_child(ui)
+	ui.setup(self)
+	var fxi := MeshInstance3D.new()
+	fx_mesh = ImmediateMesh.new()
+	fxi.mesh = fx_mesh
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.vertex_color_use_as_albedo = true
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fxi.material_override = fm
+	fxi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(fxi)
+	await _bake()
+	for s in 2:
+		for k in 2:
+			_spawn_squad(s, k)
+	if demo:
+		selected = squads[0]
+	ready_ok = true
+
+func _env() -> void:
+	var we := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.32, 0.5, 0.75)
+	sm.sky_horizon_color = Color(0.78, 0.76, 0.7)
+	sm.ground_horizon_color = Color(0.6, 0.55, 0.45)
+	sm.ground_bottom_color = Color(0.35, 0.3, 0.25)
+	sky.sky_material = sm
+	e.sky = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.ambient_light_energy = 0.9
+	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	we.environment = e
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-55, -30, 0)
+	sun.light_energy = 1.2
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 120.0
+	add_child(sun)
+
+func _build_map() -> void:
+	nav_region = NavigationRegion3D.new()
+	add_child(nav_region)
+	_block(Vector3(0, -0.5, 0), Vector3(130, 1, 130), Color(0.56, 0.5, 0.36), false)
+	for s in 2:
+		_block(hq[s] + Vector3(0, 2, 0), Vector3(8, 4, 6), col[s].darkened(0.35), false)
+	var pts := [Vector3(-28, 0, -8), Vector3(-12, 0, 30)]
+	_make_point(Vector3.ZERO)
+	for p in pts:
+		_make_point(p)
+		_make_point(-p)
+	for p in points:
+		var c: Vector3 = p.pos
+		_wall(c.x, c.z - 4.5, true, 5.0)
+		_wall(c.x, c.z + 4.5, true, 5.0)
+		_wall(c.x - 4.5, c.z, false, 5.0)
+		_wall(c.x + 4.5, c.z, false, 5.0)
+	# walls in the open: [x, z, along_x, length] mirrored
+	for w in [[-20, 14, true, 6], [-38, 4, false, 6], [-24, 40, true, 6], [-14, -12, false, 6], [-34, -22, true, 5]]:
+		_wall(w[0], w[1], w[2], w[3])
+		_wall(-w[0], -w[1], w[2], w[3])
+	# buildings: [x, z, sx, sy, sz] mirrored
+	for b in [[-18, 8, 7, 6, 7], [-36, 18, 6, 5, 9], [8, 18, 6, 6, 6], [-4, 44, 8, 5, 5]]:
+		for sgn in [1, -1]:
+			_block(Vector3(b[0] * sgn, b[3] * 0.5, b[1] * sgn), Vector3(b[2], b[3], b[4]), Color(0.62, 0.58, 0.5), false)
+
+func _wall(x: float, z: float, along_x: bool, length: float) -> void:
+	var size := Vector3(length, 0.9, 0.5) if along_x else Vector3(0.5, 0.9, length)
+	_block(Vector3(x, 0.45, z), size, Color(0.66, 0.6, 0.42), true)
+
+func _block(pos: Vector3, size: Vector3, c: Color, cover: bool) -> void:
+	var sb := StaticBody3D.new()
+	sb.position = pos
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	sb.add_child(cs)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = smat(c)
+	sb.add_child(mi)
+	nav_region.add_child(sb)
+	if cover:
+		var along_x := size.x >= size.z
+		var length := size.x if along_x else size.z
+		var th := (size.z if along_x else size.x) * 0.5 + 0.6
+		var n := int(length / 1.2)
+		for i in n:
+			var t := -(n - 1) * 0.6 + i * 1.2
+			for sgn in [-1.0, 1.0]:
+				var nrm := Vector3(0, 0, sgn) if along_x else Vector3(sgn, 0, 0)
+				var off := Vector3(t, 0, 0) if along_x else Vector3(0, 0, t)
+				cover_spots.append({"pos": Vector3(pos.x, 0, pos.z) + off + nrm * th, "n": nrm, "by": null})
+
+func _make_point(p: Vector3) -> void:
+	var disc := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = CAP_R
+	cm.bottom_radius = CAP_R
+	cm.height = 0.04
+	disc.mesh = cm
+	disc.position = p + Vector3(0, 0.03, 0)
+	var dm := StandardMaterial3D.new()
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.albedo_color = Color(0.85, 0.85, 0.85, 0.3)
+	disc.material_override = dm
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(disc)
+	var pole := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.07
+	pm.bottom_radius = 0.07
+	pm.height = 5.0
+	pole.mesh = pm
+	pole.position = p + Vector3(0, 2.5, 0)
+	pole.material_override = smat(Color(0.3, 0.3, 0.3))
+	add_child(pole)
+	var flag := MeshInstance3D.new()
+	var fbm := BoxMesh.new()
+	fbm.size = Vector3(1.6, 1.0, 0.05)
+	flag.mesh = fbm
+	flag.position = p + Vector3(0.8, 4.4, 0)
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(0.85, 0.85, 0.85)
+	flag.material_override = fm
+	add_child(flag)
+	points.append({"pos": p, "owner": -1, "prog": 0.0, "disc": dm, "flag": fm})
+
+func _bake() -> void:
+	var nm := NavigationMesh.new()
+	nm.agent_radius = 0.5
+	nm.agent_height = 1.75
+	nm.agent_max_climb = 0.25
+	nm.cell_size = 0.25
+	nm.cell_height = 0.25
+	nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	nav_region.navigation_mesh = nm
+	nav_region.bake_navigation_mesh(false)
+	nav_map = get_world_3d().navigation_map
+	while NavigationServer3D.map_get_iteration_id(nav_map) == 0:
+		await get_tree().physics_frame
+	await get_tree().physics_frame
+	for c in cover_spots:
+		c.pos = NavigationServer3D.map_get_closest_point(nav_map, c.pos)
+
+# ---------------------------------------------------------------- squads
+
+func squad_count(side: int) -> int:
+	var n := 0
+	for sq in squads:
+		if sq.side == side:
+			n += 1
+	return n
+
+func _spawn_squad(side: int, k := 0) -> void:
+	var sq := {"id": next_id, "side": side, "m": [], "idle": 0.0, "goal": -1}
+	next_id += 1
+	var dir: Vector3 = (Vector3.ZERO - hq[side]).normalized()
+	var base: Vector3 = hq[side] + dir * 9.0
+	var right := dir.cross(Vector3.UP)
+	for i in 4:
+		var s = SoldierScript.new()
+		s.setup(self, sq, side, col[side])
+		s.position = base + right * ((i - 1.5) * 1.3)
+		s.rotation.y = atan2(dir.x, dir.z)
+		add_child(s)
+		sq.m.append(s)
+	squads.append(sq)
+	order_move(sq, base + dir * (7.0 + k * 3.0) + right * (k * 7.0 - 3.5))
+	ui.refresh()
+
+func request_squad(side: int) -> bool:
+	if prod[side] >= 0.0 or mp[side] < COST or squad_count(side) >= MAX_SQUADS:
+		return false
+	mp[side] -= COST
+	prod[side] = PROD_TIME
+	return true
+
+func select(sq) -> void:
+	selected = sq
+	ui.refresh()
+
+func order_move(sq: Dictionary, dest: Vector3) -> void:
+	dest = NavigationServer3D.map_get_closest_point(nav_map, dest)
+	var mem: Array = sq.m.filter(func(s): return not s.dead)
+	if mem.is_empty():
+		return
+	for s in mem:
+		s.release_cover()
+	var edir: Vector3 = (hq[1 - sq.side] - dest).normalized()
+	var cands := []
+	for i in cover_spots.size():
+		var c = cover_spots[i]
+		if c.by == null and c.pos.distance_to(dest) < 6.0:
+			var sc: float = c.pos.distance_to(dest) + (8.0 if c.n.dot(edir) > 0.0 else 0.0)
+			cands.append([sc, i])
+	cands.sort_custom(func(a, b): return a[0] < b[0])
+	var goals := []
+	for i in mem.size():
+		if i < cands.size():
+			goals.append({"p": cover_spots[cands[i][1]].pos, "c": cands[i][1]})
+		else:
+			var ang := TAU * i / mem.size() + 0.4
+			goals.append({"p": NavigationServer3D.map_get_closest_point(nav_map, dest + Vector3(cos(ang), 0, sin(ang)) * 1.6), "c": -1})
+	var free := mem.duplicate()
+	for g in goals:
+		var best = null
+		var bd := 1e9
+		for s in free:
+			var d: float = s.position.distance_to(g.p)
+			if d < bd:
+				bd = d
+				best = s
+		free.erase(best)
+		if g.c >= 0:
+			cover_spots[g.c].by = best
+		best.go(NavigationServer3D.map_get_path(nav_map, best.position, g.p, true), g.c)
+	sq.idle = 0.0
+
+# ---------------------------------------------------------------- combat
+
+func los(a: Vector3, b: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(a + Vector3(0, 1.4, 0), b + Vector3(0, 1.4, 0))
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+func find_target(s):
+	var cands := []
+	for sq in squads:
+		if sq.side == s.side:
+			continue
+		for e in sq.m:
+			var d: float = s.position.distance_to(e.position)
+			if d < RANGE:
+				cands.append([d, e])
+	cands.sort_custom(func(a, b): return a[0] < b[0])
+	for i in mini(3, cands.size()):
+		if los(s.position, cands[i][1].position):
+			return cands[i][1]
+	return null
+
+func shoot(a, t) -> void:
+	var d: float = a.position.distance_to(t.position)
+	var acc := 0.6 - d / 70.0
+	if a.is_moving():
+		acc *= 0.5
+	if t.protected_from(a.position):
+		acc *= 0.35
+	var hit := randf() < acc
+	var to: Vector3 = t.position + Vector3(0, 1.1, 0)
+	if not hit:
+		to += Vector3(randf_range(-1.2, 1.2), randf_range(-0.6, 0.8), randf_range(-1.2, 1.2))
+	tracers.append({"a": a.muzzle(), "b": to, "t": 0.0})
+	a.flash()
+	if hit:
+		t.damage(20.0)
+
+func on_death(s) -> void:
+	tickets[s.side] -= 4.0
+	var sq: Dictionary = s.sq
+	sq.m.erase(s)
+	if sq.m.is_empty():
+		squads.erase(sq)
+		if selected == sq:
+			selected = null
+	ui.refresh()
+
+# ---------------------------------------------------------------- loop
+
+func _physics_process(delta: float) -> void:
+	if not ready_ok or game_over:
+		return
+	for sq in squads.duplicate():
+		var moving := false
+		for s in sq.m.duplicate():
+			s.tick(delta)
+			if is_instance_valid(s) and not s.dead and s.is_moving():
+				moving = true
+		sq.idle = 0.0 if moving else sq.idle + delta
+	_points(delta)
+	_economy(delta)
+	ai_t -= delta
+	if ai_t <= 0.0:
+		ai_t = 1.0
+		_ai(1)
+		if demo:
+			_ai(0)
+
+func _points(delta: float) -> void:
+	for p in points:
+		var c := [0, 0]
+		for sq in squads:
+			for s in sq.m:
+				if s.position.distance_to(p.pos) < CAP_R:
+					c[sq.side] += 1
+		var rate := 0.0
+		if c[0] > 0 and c[1] == 0:
+			rate = 0.06 + 0.02 * mini(c[0], 4)
+		elif c[1] > 0 and c[0] == 0:
+			rate = -(0.06 + 0.02 * mini(c[1], 4))
+		p.prog = clampf(p.prog + rate * delta, -1.0, 1.0)
+		if p.prog >= 1.0:
+			p.owner = 0
+		elif p.prog <= -1.0:
+			p.owner = 1
+		elif p.owner == 0 and p.prog <= 0.0:
+			p.owner = -1
+		elif p.owner == 1 and p.prog >= 0.0:
+			p.owner = -1
+		elif p.owner == -1 and rate == 0.0:
+			p.prog = move_toward(p.prog, 0.0, 0.05 * delta)
+		var base := Color(0.85, 0.85, 0.85)
+		var cc: Color = base.lerp(col[0], p.prog) if p.prog > 0.0 else base.lerp(col[1], -p.prog)
+		p.disc.albedo_color = Color(cc.r, cc.g, cc.b, 0.32)
+		p.flag.albedo_color = base if p.owner < 0 else col[p.owner]
+
+func owned(side: int) -> int:
+	var n := 0
+	for p in points:
+		if p.owner == side:
+			n += 1
+	return n
+
+func _economy(delta: float) -> void:
+	var own := [owned(0), owned(1)]
+	for s in 2:
+		mp[s] += (1.0 + 1.6 * own[s]) * delta
+		if prod[s] >= 0.0:
+			prod[s] -= delta
+			if prod[s] < 0.0:
+				_spawn_squad(s)
+	var diff: int = own[0] - own[1]
+	if diff > 0:
+		tickets[1] -= diff * 0.8 * delta
+	elif diff < 0:
+		tickets[0] -= -diff * 0.8 * delta
+	if tickets[0] <= 0.0 or tickets[1] <= 0.0:
+		game_over = true
+		ui.end(tickets[1] <= 0.0)
+
+func _ai(side: int) -> void:
+	if mp[side] >= COST:
+		request_squad(side)
+	var taken := {}
+	for sq in squads:
+		if sq.side == side and sq.goal >= 0:
+			taken[sq.goal] = taken.get(sq.goal, 0) + 1
+	for sq in squads:
+		if sq.side != side or sq.idle < 1.5 or sq.m.is_empty():
+			continue
+		var cur: int = sq.goal
+		if cur >= 0 and points[cur].owner != side:
+			continue
+		var center: Vector3 = sq.m[0].position
+		var best := -1
+		var bs := 1e9
+		for i in points.size():
+			var p = points[i]
+			var full: bool = p.owner == side and absf(p.prog) >= 1.0
+			var sc: float = center.distance_to(p.pos) + taken.get(i, 0) * 30.0 + (60.0 if full else 0.0)
+			if sc < bs:
+				bs = sc
+				best = i
+		if best >= 0 and best != cur:
+			if cur >= 0:
+				taken[cur] -= 1
+			taken[best] = taken.get(best, 0) + 1
+			sq.goal = best
+			order_move(sq, points[best].pos + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2)))
+
+# ---------------------------------------------------------------- fx + demo camera
+
+func _process(delta: float) -> void:
+	if demo and ready_ok:
+		_demo_cam(delta)
+	fx_mesh.clear_surfaces()
+	if cam_rig == null:
+		return
+	var cpos: Vector3 = cam_rig.cam.global_position
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	for tr in tracers.duplicate():
+		tr.t += delta / 0.12
+		if tr.t > 1.35:
+			tracers.erase(tr)
+			continue
+		var h: Vector3 = tr.a.lerp(tr.b, minf(tr.t, 1.0))
+		var tl: Vector3 = tr.a.lerp(tr.b, clampf(tr.t - 0.35, 0.0, 1.0))
+		var sd := (h - tl).cross(cpos - h).normalized() * 0.05
+		_quad(verts, cols, tl - sd, tl + sd, h + sd, h - sd, Color(1.0, 0.85, 0.4, 0.95))
+	for mk in markers.duplicate():
+		mk.t += delta / 0.8
+		if mk.t > 1.0:
+			markers.erase(mk)
+			continue
+		var r0: float = 0.6 + mk.t * 1.4
+		var r1: float = r0 + 0.18
+		var c: Color = Color(1.0, 1.0, 1.0, 1.0 - mk.t)
+		for i in 20:
+			var a0 := TAU * i / 20.0
+			var a1 := TAU * (i + 1) / 20.0
+			var p: Vector3 = mk.p + Vector3(0, 0.08, 0)
+			_quad(verts, cols, p + Vector3(cos(a0), 0, sin(a0)) * r0, p + Vector3(cos(a0), 0, sin(a0)) * r1,
+				p + Vector3(cos(a1), 0, sin(a1)) * r1, p + Vector3(cos(a1), 0, sin(a1)) * r0, c)
+	if verts.is_empty():
+		return
+	fx_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in verts.size():
+		fx_mesh.surface_set_color(cols[i])
+		fx_mesh.surface_add_vertex(verts[i])
+	fx_mesh.surface_end()
+
+func _quad(v: PackedVector3Array, c: PackedColorArray, a: Vector3, b: Vector3, d: Vector3, e: Vector3, col_: Color) -> void:
+	for p in [a, b, d, a, d, e]:
+		v.append(p)
+		c.append(col_)
+
+func _demo_cam(delta: float) -> void:
+	demo_t += delta
+	var sum := Vector3.ZERO
+	var n := 0
+	for sq in squads:
+		if sq.side == 0:
+			for s in sq.m:
+				sum += s.position
+				n += 1
+	if n > 0:
+		cam_rig.t_pos = cam_rig.t_pos.lerp(sum / n, minf(1.0, 0.8 * delta))
+	cam_rig.t_yaw += 0.04 * delta
+	cam_rig.t_dist = 34.0 + 10.0 * sin(demo_t * 0.25)
+
+# ---------------------------------------------------------------- input
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch:
+		if ev.pressed:
+			touches[ev.index] = ev.position
+			if touches.size() == 1:
+				tap_start = ev.position
+				tap_moved = false
+				multi = false
+			else:
+				multi = true
+		else:
+			touches.erase(ev.index)
+			if touches.is_empty() and not tap_moved and not multi:
+				_tap(ev.position)
+	elif ev is InputEventScreenDrag:
+		if touches.size() >= 2:
+			var keys := touches.keys()
+			var i0 = keys[0]
+			var i1 = keys[1]
+			var a0: Vector2 = touches[i0]
+			var a1: Vector2 = touches[i1]
+			touches[ev.index] = ev.position
+			if ev.index == i0 or ev.index == i1:
+				var b0: Vector2 = touches[i0]
+				var b1: Vector2 = touches[i1]
+				var d0 := a0.distance_to(a1)
+				if d0 > 1.0:
+					cam_rig.zoom(b0.distance_to(b1) / d0)
+				cam_rig.turn(wrapf((b1 - b0).angle() - (a1 - a0).angle(), -PI, PI))
+				cam_rig.pan(((b0 + b1) - (a0 + a1)) * 0.5)
+		else:
+			touches[ev.index] = ev.position
+			if not tap_moved and ev.position.distance_to(tap_start) > 14.0:
+				tap_moved = true
+			if tap_moved and not multi:
+				cam_rig.pan(ev.relative)
+	elif ev is InputEventMouseButton:
+		if ev.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		match ev.button_index:
+			MOUSE_BUTTON_LEFT:
+				if ev.pressed:
+					mouse_down = true
+					tap_start = ev.position
+					tap_moved = false
+				else:
+					mouse_down = false
+					if not tap_moved:
+						_tap(ev.position)
+			MOUSE_BUTTON_RIGHT:
+				rmouse_down = ev.pressed
+			MOUSE_BUTTON_WHEEL_UP:
+				if ev.pressed:
+					cam_rig.zoom(1.12)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				if ev.pressed:
+					cam_rig.zoom(1.0 / 1.12)
+	elif ev is InputEventMouseMotion:
+		if ev.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		if mouse_down:
+			if not tap_moved and ev.position.distance_to(tap_start) > 8.0:
+				tap_moved = true
+			if tap_moved:
+				cam_rig.pan(ev.relative)
+		elif rmouse_down:
+			cam_rig.turn(-ev.relative.x * 0.008)
+
+func _tap(pos: Vector2) -> void:
+	if not ready_ok or game_over or ui.blocks(pos):
+		return
+	var cam: Camera3D = cam_rig.cam
+	var best = null
+	var bd := 48.0
+	for sq in squads:
+		if sq.side != 0:
+			continue
+		for s in sq.m:
+			var wp: Vector3 = s.global_position + Vector3(0, 0.9, 0)
+			if cam.is_position_behind(wp):
+				continue
+			var d := cam.unproject_position(wp).distance_to(pos)
+			if d < bd:
+				bd = d
+				best = sq
+	if best != null:
+		select(best)
+		return
+	if selected == null:
+		return
+	var o := cam.project_ray_origin(pos)
+	var n := cam.project_ray_normal(pos)
+	if n.y > -0.01:
+		return
+	var g := o + n * (-o.y / n.y)
+	if absf(g.x) > 62.0 or absf(g.z) > 62.0:
+		return
+	order_move(selected, g)
+	markers.append({"p": NavigationServer3D.map_get_closest_point(nav_map, g), "t": 0.0})
+
+func focus(sq) -> void:
+	if sq.m.is_empty():
+		return
+	var sum := Vector3.ZERO
+	for s in sq.m:
+		sum += s.position
+	cam_rig.t_pos = sum / sq.m.size()
