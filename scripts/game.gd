@@ -1,0 +1,516 @@
+extends Node3D
+## المعركة: تربط الخريطة، الفرق، المباني، الاقتصاد، الضباب، الخصم الآلي، والواجهة.
+
+const D := preload("res://scripts/defs.gd")
+const SquadScript := preload("res://scripts/squad.gd")
+const SoldierScript := preload("res://scripts/soldier.gd")
+const StructScript := preload("res://scripts/structure.gd")
+const MapScript := preload("res://scripts/map.gd")
+const CamScript := preload("res://scripts/cam.gd")
+const UIScript := preload("res://scripts/ui.gd")
+const InputScript := preload("res://scripts/input.gd")
+const AIScript := preload("res://scripts/ai.gd")
+const FXScript := preload("res://scripts/fx.gd")
+
+var demo := false
+var ready_ok := false
+var game_over := false
+var nav_region: NavigationRegion3D
+var nav_map: RID
+var cam_rig
+var ui
+var fx
+var player
+var ais: Array = []
+var squads: Array = []
+var structs: Array = []
+var points: Array = []
+var cover_spots: Array = []
+var mp := [200.0, 200.0]
+var mun := [40.0, 40.0]
+var tickets := [D.TICKETS, D.TICKETS]
+var prod := [-1.0, -1.0]
+var prod_type := [0, 0]
+var hq_pos := [Vector3(-46, 0, 46), Vector3(46, 0, -46)]
+var col := [Color(0.25, 0.5, 1.0), Color(0.95, 0.25, 0.2)]
+var selected = null
+var next_id := 1
+var rebake := false
+var fog_t := 0.0
+var demo_t := 0.0
+var mats := {}
+
+func smat(c: Color, unshaded := false) -> StandardMaterial3D:
+	var key := c.to_html() + str(unshaded)
+	if mats.has(key):
+		return mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 0.9
+	if unshaded:
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if c.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mats[key] = m
+	return m
+
+# ---------------------------------------------------------------- setup
+
+func _ready() -> void:
+	demo = "--demo" in OS.get_cmdline_user_args()
+	if demo:
+		seed(7)
+	else:
+		randomize()
+	_env()
+	nav_region = NavigationRegion3D.new()
+	add_child(nav_region)
+	MapScript.build(self)
+	cam_rig = CamScript.new()
+	add_child(cam_rig)
+	cam_rig.setup(hq_pos[0] + Vector3(12, 0, -12))
+	fx = FXScript.new()
+	add_child(fx)
+	fx.setup(self)
+	ui = UIScript.new()
+	add_child(ui)
+	ui.setup(self)
+	player = InputScript.new()
+	add_child(player)
+	player.setup(self)
+	await _bake()
+	for s in 2:
+		spawn_squad(s, 0)
+		spawn_squad(s, 0)
+	ais.append(AIScript.new(self, 1))
+	if demo:
+		ais.append(AIScript.new(self, 0))
+	ready_ok = true
+
+func _env() -> void:
+	var we := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.32, 0.5, 0.75)
+	sm.sky_horizon_color = Color(0.78, 0.76, 0.7)
+	sm.ground_horizon_color = Color(0.6, 0.55, 0.45)
+	sm.ground_bottom_color = Color(0.35, 0.3, 0.25)
+	sky.sky_material = sm
+	e.sky = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.ambient_light_energy = 0.9
+	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	we.environment = e
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-55, -30, 0)
+	sun.light_energy = 1.2
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 120.0
+	add_child(sun)
+
+## صندوق صلب يدخل بخريطة الحركة. cover = "heavy" أو "light" يضيف أماكن غطاء على جانبيه.
+func block(pos: Vector3, size: Vector3, c: Color, cover: String) -> StaticBody3D:
+	var sb := StaticBody3D.new()
+	sb.position = pos
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	sb.add_child(cs)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = smat(c)
+	sb.add_child(mi)
+	nav_region.add_child(sb)
+	if cover != "":
+		var along_x := size.x >= size.z
+		var length := size.x if along_x else size.z
+		var th := (size.z if along_x else size.x) * 0.5 + 0.6
+		var n := int(length / 1.2)
+		for i in n:
+			var t := -(n - 1) * 0.6 + i * 1.2
+			for sgn in [-1.0, 1.0]:
+				var nrm := Vector3(0, 0, sgn) if along_x else Vector3(sgn, 0, 0)
+				var off := Vector3(t, 0, 0) if along_x else Vector3(0, 0, t)
+				cover_spots.append({"pos": Vector3(pos.x, 0, pos.z) + off + nrm * th, "n": nrm, "by": null, "dead": false, "kind": cover})
+	return sb
+
+func make_point(p: Vector3) -> void:
+	var disc := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = D.CAP_R
+	cm.bottom_radius = D.CAP_R
+	cm.height = 0.04
+	disc.mesh = cm
+	disc.position = p + Vector3(0, 0.03, 0)
+	var dm := StandardMaterial3D.new()
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.albedo_color = Color(0.85, 0.85, 0.85, 0.3)
+	disc.material_override = dm
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(disc)
+	var pole := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.07
+	pm.bottom_radius = 0.07
+	pm.height = 5.0
+	pole.mesh = pm
+	pole.position = p + Vector3(0, 2.5, 0)
+	pole.material_override = smat(Color(0.3, 0.3, 0.3))
+	add_child(pole)
+	var flag := MeshInstance3D.new()
+	var fbm := BoxMesh.new()
+	fbm.size = Vector3(1.6, 1.0, 0.05)
+	flag.mesh = fbm
+	flag.position = p + Vector3(0.8, 4.4, 0)
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(0.85, 0.85, 0.85)
+	flag.material_override = fm
+	add_child(flag)
+	points.append({"pos": p, "owner": -1, "prog": 0.0, "disc": dm, "flag": fm})
+
+func make_struct(kind: String, side: int, p: Vector3):
+	var d: Dictionary = D.HQ if kind == "hq" else D.BUILD[kind]
+	var s = StructScript.new()
+	s.setup(self, kind, side, d)
+	s.position = Vector3(p.x, 0, p.z)
+	add_child(s)
+	var c: Color = Color(0.7, 0.62, 0.4) if kind == "sandbag" else col[side].darkened(0.35 if kind == "hq" else 0.15)
+	var before := cover_spots.size()
+	s.body = block(s.position + Vector3(0, d.size.y * 0.5, 0), d.size, c, "heavy" if kind == "sandbag" else "")
+	s.spots = cover_spots.slice(before)
+	s.make_visuals()
+	structs.append(s)
+	return s
+
+func _bake() -> void:
+	var nm := NavigationMesh.new()
+	nm.agent_radius = 0.5
+	nm.agent_height = 1.75
+	nm.agent_max_climb = 0.25
+	nm.cell_size = 0.25
+	nm.cell_height = 0.25
+	nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	nav_region.navigation_mesh = nm
+	nav_region.bake_navigation_mesh(false)
+	nav_map = get_world_3d().navigation_map
+	while NavigationServer3D.map_get_iteration_id(nav_map) == 0:
+		await get_tree().physics_frame
+	await get_tree().physics_frame
+	for c in cover_spots:
+		c.pos = snap(c.pos)
+
+func snap(p: Vector3) -> Vector3:
+	return NavigationServer3D.map_get_closest_point(nav_map, p)
+
+func path(a: Vector3, b: Vector3) -> PackedVector3Array:
+	return NavigationServer3D.map_get_path(nav_map, a, b, true)
+
+func rally(side: int) -> Vector3:
+	return hq_pos[side] + (Vector3.ZERO - hq_pos[side]).normalized() * 12.0
+
+# ---------------------------------------------------------------- squads + buildings
+
+func squad_count(side: int) -> int:
+	return squads.filter(func(sq): return sq.side == side).size()
+
+func has_struct(side: int, kind: String) -> bool:
+	return count_struct(side, kind) > 0
+
+func count_struct(side: int, kind: String) -> int:
+	return structs.filter(func(s): return s.side == side and s.kind == kind).size()
+
+func spawn_squad(side: int, type: int):
+	var sq = SquadScript.new(self, next_id, side, type)
+	next_id += 1
+	var dir: Vector3 = (Vector3.ZERO - hq_pos[side]).normalized()
+	var base: Vector3 = hq_pos[side] + dir * 9.0
+	var right := dir.cross(Vector3.UP)
+	var n: int = sq.def.men
+	for i in n:
+		add_soldier(sq, base + right * ((i - (n - 1) * 0.5) * 1.2))
+	squads.append(sq)
+	var k := squad_count(side) - 1
+	sq.move_to(rally(side) + right * float(k % 3 - 1) * 6.0)
+	ui.refresh()
+	return sq
+
+func add_soldier(sq, p: Vector3):
+	var s = SoldierScript.new()
+	s.setup(self, sq)
+	s.position = p
+	var dir: Vector3 = (Vector3.ZERO - hq_pos[sq.side]).normalized()
+	s.rotation.y = atan2(dir.x, dir.z)
+	s.visible = sq.side == 0 or demo
+	add_child(s)
+	sq.members.append(s)
+	return s
+
+func can_request(side: int, type: int) -> bool:
+	var d: Dictionary = D.SQUADS[type]
+	if prod[side] >= 0.0 or mp[side] < d.cost or squad_count(side) >= D.MAX_SQUADS:
+		return false
+	return d.needs == "" or has_struct(side, d.needs)
+
+func request_squad(side: int, type: int) -> bool:
+	if not can_request(side, type):
+		return false
+	mp[side] -= D.SQUADS[type].cost
+	prod[side] = D.PROD_TIME
+	prod_type[side] = type
+	return true
+
+## البناء قرب المقر أو قرب نقطة تملكها، وبمكان فارغ.
+func can_place(side: int, kind: String, p: Vector3) -> bool:
+	var d: Dictionary = D.BUILD[kind]
+	if mp[side] < d.mp or mun[side] < d.mun or absf(p.x) > 60.0 or absf(p.z) > 60.0:
+		return false
+	var near: bool = p.distance_to(hq_pos[side]) < 28.0
+	for pt in points:
+		if pt.owner == side and p.distance_to(pt.pos) < D.CAP_R + 5.0:
+			near = true
+	if not near:
+		return false
+	var shape := BoxShape3D.new()
+	shape.size = d.size + Vector3(0.6, 0, 0.6)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.transform = Transform3D(Basis(), Vector3(p.x, shape.size.y * 0.5 + 0.1, p.z))
+	if not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+		return false
+	for sq in squads:
+		for s in sq.members:
+			if absf(s.position.x - p.x) < shape.size.x * 0.5 and absf(s.position.z - p.z) < shape.size.z * 0.5:
+				return false
+	return true
+
+func build(side: int, kind: String, p: Vector3) -> bool:
+	if not can_place(side, kind, p):
+		return false
+	mp[side] -= D.BUILD[kind].mp
+	mun[side] -= D.BUILD[kind].mun
+	make_struct(kind, side, p)
+	rebake = true
+	return true
+
+func on_structure_death(s) -> void:
+	structs.erase(s)
+	for c in s.spots:
+		if c.by != null and is_instance_valid(c.by):
+			c.by.cover = null
+		c.by = null
+		c.dead = true
+	fx.boom(s.position)
+	s.body.get_parent().remove_child(s.body)
+	s.body.queue_free()
+	s.queue_free()
+	rebake = true
+	if s.kind == "hq":
+		end_game(1 - s.side)
+
+func select(sq) -> void:
+	selected = sq
+	ui.refresh()
+
+func focus(sq) -> void:
+	if sq.alive():
+		cam_rig.t_pos = sq.center()
+
+# ---------------------------------------------------------------- combat
+
+func los(a: Vector3, b: Vector3, skip: Array[RID]) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(a + Vector3(0, 1.4, 0), b + Vector3(0, 1.4, 0))
+	q.exclude = skip
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+## أقرب جندي عدو بالمدى ونشوفه، وإذا ماكو جنود فأقرب مبنى.
+func find_target(sh):
+	var r: float = sh.weapon().reach
+	var cands := []
+	for sq in squads:
+		if sq.side == sh.side:
+			continue
+		for e in sq.members:
+			var d: float = sh.position.distance_to(e.position)
+			if d < r:
+				cands.append([d, e])
+	cands.sort_custom(func(a, b): return a[0] < b[0])
+	var mine: Array[RID] = sh.own_rids()
+	for i in mini(3, cands.size()):
+		if los(sh.position, cands[i][1].position, mine):
+			return cands[i][1]
+	if sh is StructScript:
+		return null
+	for b in structs:
+		if b.side != sh.side and sh.position.distance_to(b.position) < r + b.radius():
+			if los(sh.position, b.position, b.own_rids()):
+				return b
+	return null
+
+func shoot(a, t) -> void:
+	var w: Dictionary = a.weapon()
+	var d: float = a.position.distance_to(t.position)
+	var cm: float = t.cover_mult(a.position)
+	var acc: float = (w.acc - d / 80.0) * a.acc_mult() * cm
+	var hit := randf() < acc
+	t.suppress(w.sup * (0.5 if cm < 1.0 else 1.0))
+	var to: Vector3 = t.aim_point()
+	if not hit:
+		to += Vector3(randf_range(-1.2, 1.2), randf_range(-0.6, 0.8), randf_range(-1.2, 1.2))
+	fx.tracer(a.muzzle(), to)
+	a.flash()
+	if hit:
+		t.damage(w.dmg)
+
+func explode(p: Vector3, side: int) -> void:
+	fx.boom(p)
+	var r: float = D.NADE.radius
+	for sq in squads.duplicate():
+		if sq.side == side:
+			continue
+		var hit := false
+		for e in sq.members.duplicate():
+			var d: float = e.position.distance_to(p)
+			if d < r:
+				hit = true
+				e.damage(D.NADE.dmg * (1.0 - 0.6 * d / r))
+		if hit:
+			sq.add_sup(50.0)
+	for b in structs.duplicate():
+		if b.side != side and p.distance_to(b.position) < r + b.radius():
+			b.damage(D.NADE.dmg, true)
+
+func on_death(s) -> void:
+	tickets[s.side] -= 2.0
+	var sq = s.sq
+	sq.members.erase(s)
+	if not sq.alive():
+		squads.erase(sq)
+		if selected == sq:
+			selected = null
+	ui.refresh()
+
+func end_game(winner: int) -> void:
+	if game_over:
+		return
+	game_over = true
+	ui.end(winner == 0)
+
+# ---------------------------------------------------------------- loop
+
+func _physics_process(delta: float) -> void:
+	if not ready_ok or game_over:
+		return
+	for sq in squads.duplicate():
+		sq.tick(delta)
+	for s in structs.duplicate():
+		s.tick(delta)
+	if rebake:
+		rebake = false
+		nav_region.bake_navigation_mesh(false)
+	_points(delta)
+	_economy(delta)
+	_fog(delta)
+	for ai in ais:
+		ai.tick(delta)
+
+func _points(delta: float) -> void:
+	for p in points:
+		var c := [0, 0]
+		for sq in squads:
+			if sq.retreating:
+				continue
+			for s in sq.members:
+				if s.position.distance_to(p.pos) < D.CAP_R:
+					c[sq.side] += 1
+		var rate := 0.0
+		if c[0] > 0 and c[1] == 0:
+			rate = 0.06 + 0.02 * mini(c[0], 4)
+		elif c[1] > 0 and c[0] == 0:
+			rate = -(0.06 + 0.02 * mini(c[1], 4))
+		p.prog = clampf(p.prog + rate * delta, -1.0, 1.0)
+		if p.prog >= 1.0:
+			p.owner = 0
+		elif p.prog <= -1.0:
+			p.owner = 1
+		elif p.owner == 0 and p.prog <= 0.0:
+			p.owner = -1
+		elif p.owner == 1 and p.prog >= 0.0:
+			p.owner = -1
+		elif p.owner == -1 and rate == 0.0:
+			p.prog = move_toward(p.prog, 0.0, 0.05 * delta)
+		var base := Color(0.85, 0.85, 0.85)
+		var cc: Color = base.lerp(col[0], p.prog) if p.prog > 0.0 else base.lerp(col[1], -p.prog)
+		p.disc.albedo_color = Color(cc.r, cc.g, cc.b, 0.32)
+		p.flag.albedo_color = base if p.owner < 0 else col[p.owner]
+
+func owned(side: int) -> int:
+	return points.filter(func(p): return p.owner == side).size()
+
+func income(side: int) -> Vector2:
+	var own := owned(side)
+	var m: float = D.DIFF[D.difficulty].income if side == 1 and not demo else 1.0
+	return Vector2(1.5 + 1.2 * own, 0.3 + 0.5 * own) * m
+
+func _economy(delta: float) -> void:
+	for s in 2:
+		var inc := income(s)
+		mp[s] += inc.x * delta
+		mun[s] += inc.y * delta
+		if prod[s] >= 0.0:
+			prod[s] -= delta
+			if prod[s] < 0.0:
+				spawn_squad(s, prod_type[s])
+	var diff := owned(0) - owned(1)
+	if diff > 0:
+		tickets[1] -= diff * 0.3 * delta
+	elif diff < 0:
+		tickets[0] -= -diff * 0.3 * delta
+	if tickets[0] <= 0.0:
+		end_game(1)
+	elif tickets[1] <= 0.0:
+		end_game(0)
+
+## ضباب الحرب: جنود العدو ما يبينون إلا قرب جنودك أو مبانيك.
+func _fog(delta: float) -> void:
+	fog_t -= delta
+	if fog_t > 0.0 or demo:
+		return
+	fog_t = 0.2
+	var eyes: Array = []
+	for sq in squads:
+		if sq.side == 0:
+			for s in sq.members:
+				eyes.append(s.position)
+	for b in structs:
+		if b.side == 0:
+			eyes.append(b.position)
+	var r2 := D.SIGHT * D.SIGHT
+	for sq in squads:
+		if sq.side != 1:
+			continue
+		for e in sq.members:
+			var seen := false
+			for p in eyes:
+				if p.distance_squared_to(e.position) < r2:
+					seen = true
+					break
+			e.visible = seen
+
+func _process(delta: float) -> void:
+	if demo and ready_ok:
+		demo_t += delta
+		var mine: Array = squads.filter(func(sq): return sq.side == 0)
+		if not mine.is_empty():
+			var c := Vector3.ZERO
+			for sq in mine:
+				c += sq.center()
+			cam_rig.t_pos = cam_rig.t_pos.lerp(c / mine.size(), minf(1.0, 0.8 * delta))
+		cam_rig.t_yaw += 0.04 * delta
+		cam_rig.t_dist = 34.0 + 10.0 * sin(demo_t * 0.25)

@@ -1,0 +1,174 @@
+extends RefCounted
+## فرقة: جنود يتحركون سوا، يختارون الغطاء، يتثبتون تحت النار، ينسحبون، ويرمون قنابل.
+
+const D := preload("res://scripts/defs.gd")
+
+var game
+var id := 0
+var side := 0
+var type := 0
+var def: Dictionary
+var members: Array = []
+var sup := 0.0
+var retreating := false
+var nade_cd := 0.0
+var idle := 0.0
+var goal := -1
+var heal_t := 0.0
+
+func _init(g, i: int, s: int, t: int) -> void:
+	game = g
+	id = i
+	side = s
+	type = t
+	def = D.SQUADS[t]
+
+func alive() -> bool:
+	return not members.is_empty()
+
+func center() -> Vector3:
+	var c := Vector3.ZERO
+	for m in members:
+		c += m.position
+	return c / maxi(1, members.size())
+
+func moving() -> bool:
+	for m in members:
+		if m.is_moving():
+			return true
+	return false
+
+func suppressed() -> bool:
+	return not retreating and sup >= 30.0
+
+func pinned() -> bool:
+	return not retreating and sup >= 65.0
+
+func health() -> float:
+	var h := 0.0
+	for m in members:
+		h += m.hp
+	return h / (def.hp * def.men)
+
+func add_sup(v: float) -> void:
+	if not retreating:
+		sup = minf(100.0, sup + v)
+
+func state_text() -> String:
+	if retreating:
+		return "تنسحب"
+	if pinned():
+		return "مثبّتة!"
+	if suppressed():
+		return "تحت النار"
+	if moving():
+		return "تتحرك"
+	return ""
+
+func move_to(dest: Vector3, show := false) -> void:
+	retreating = false
+	_move(dest, show)
+
+func retreat() -> void:
+	goal = -1
+	_move(game.rally(side), false)
+	retreating = true
+	sup = 0.0
+
+## كل جندي ياخذ أقرب مكان غطاء فارغ يحميه من جهة العدو، والباقي يتوزعون حول النقطة.
+func _move(dest: Vector3, show: bool) -> void:
+	dest = game.snap(dest)
+	idle = 0.0
+	for m in members:
+		m.release_cover()
+	var enemy_dir: Vector3 = (game.hq_pos[1 - side] - dest).normalized()
+	var cands := []
+	for c in game.cover_spots:
+		if c.dead or c.by != null:
+			continue
+		var d: float = c.pos.distance_to(dest)
+		if d > 6.5:
+			continue
+		var sc: float = d + (0.0 if c.n.dot(enemy_dir) < 0.0 else 7.0) - (1.0 if c.kind == "heavy" else 0.0)
+		cands.append([sc, c])
+	cands.sort_custom(func(a, b): return a[0] < b[0])
+	var goals := []
+	for i in members.size():
+		if i < cands.size():
+			goals.append({"p": cands[i][1].pos, "c": cands[i][1]})
+		else:
+			var ang := TAU * i / members.size() + 0.4
+			goals.append({"p": game.snap(dest + Vector3(cos(ang), 0, sin(ang)) * 1.6), "c": null})
+	var pool := members.duplicate()
+	for g in goals:
+		var best = null
+		var bd := 1e9
+		for m in pool:
+			var d: float = m.position.distance_to(g.p)
+			if d < bd:
+				bd = d
+				best = m
+		pool.erase(best)
+		if g.c != null:
+			g.c.by = best
+		best.go(game.path(best.position, g.p), g.c)
+		if show:
+			game.fx.mark(g.p, g.c.kind if g.c != null else "")
+	if show:
+		game.fx.ping(dest)
+
+func nade_target():
+	if not def.nade or nade_cd > 0.0 or retreating or game.mun[side] < D.NADE.mun:
+		return null
+	var best = null
+	var bs := 1e9
+	for m in members:
+		for osq in game.squads:
+			if osq.side == side:
+				continue
+			for e in osq.members:
+				if side == 0 and not e.visible:
+					continue
+				var d: float = m.position.distance_to(e.position)
+				if d > D.NADE.reach:
+					continue
+				# القنبلة أحسن شي ضد اللي متخبي ورا غطاء
+				var sc: float = d - (6.0 if e.cover != null else 0.0) - osq.members.size()
+				if sc < bs:
+					bs = sc
+					best = [m, e]
+	return best
+
+func throw_nade() -> bool:
+	var t = nade_target()
+	if t == null:
+		return false
+	game.mun[side] -= D.NADE.mun
+	nade_cd = D.NADE.cd
+	game.fx.grenade(t[0].muzzle(), t[1].position, side)
+	return true
+
+func tick(delta: float) -> void:
+	nade_cd = maxf(0.0, nade_cd - delta)
+	sup = maxf(0.0, sup - (30.0 if retreating else 12.0) * delta)
+	var mv := false
+	for m in members.duplicate():
+		m.tick(delta)
+		if is_instance_valid(m) and not m.dead and m.is_moving():
+			mv = true
+	idle = 0.0 if mv else idle + delta
+	if not alive():
+		return
+	var home: bool = center().distance_to(game.hq_pos[side]) < 17.0
+	if retreating and home and not mv:
+		retreating = false
+	if home and not retreating:
+		for m in members:
+			m.hp = minf(def.hp, m.hp + 8.0 * delta)
+		if members.size() < def.men:
+			heal_t += delta
+			if heal_t >= 2.5 and game.mp[side] >= D.REINFORCE:
+				heal_t = 0.0
+				game.mp[side] -= D.REINFORCE
+				game.add_soldier(self, game.snap(members[0].position + Vector3(1, 0, 1)))
+				game.ui.refresh()

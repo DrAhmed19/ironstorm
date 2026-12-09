@@ -1,0 +1,35 @@
+extends RefCounted
+## كل أرقام اللعبة بمكان واحد: الفرق، المباني، الغطاء، الاقتصاد، والصعوبة.
+
+static var difficulty := 1
+static var mode := "skirmish"
+
+const SQUADS := [
+	{"id": "rifle", "name": "رماة", "cost": 100, "men": 4, "hp": 100.0, "reach": 26.0, "acc": 0.6, "dmg": 20.0, "sup": 6.0, "cd": Vector2(0.8, 1.4), "speed": 3.6, "nade": true, "needs": ""},
+	{"id": "mg", "name": "رشاش", "cost": 130, "men": 3, "hp": 100.0, "reach": 32.0, "acc": 0.45, "dmg": 11.0, "sup": 9.0, "cd": Vector2(0.22, 0.4), "speed": 3.0, "nade": false, "needs": "barracks"},
+	{"id": "assault", "name": "اقتحام", "cost": 120, "men": 5, "hp": 110.0, "reach": 18.0, "acc": 0.75, "dmg": 22.0, "sup": 4.0, "cd": Vector2(0.55, 0.95), "speed": 4.0, "nade": true, "needs": "barracks"},
+]
+
+const BUILD := {
+	"barracks": {"name": "ثكنة", "mp": 150, "mun": 0, "hp": 700.0, "size": Vector3(5, 3, 4)},
+	"turret": {"name": "رشاش ثابت", "mp": 80, "mun": 40, "hp": 350.0, "size": Vector3(1.8, 1.4, 1.8)},
+	"sandbag": {"name": "ساتر", "mp": 25, "mun": 0, "hp": 200.0, "size": Vector3(4, 0.9, 0.6)},
+}
+const HQ := {"name": "المقر", "hp": 3000.0, "size": Vector3(8, 4, 6)}
+const TURRET_W := {"reach": 30.0, "acc": 0.5, "dmg": 12.0, "sup": 10.0, "cd": Vector2(0.25, 0.45)}
+const NADE := {"mun": 25, "cd": 20.0, "reach": 18.0, "radius": 4.5, "dmg": 130.0}
+## مضاعف فرصة الإصابة لما الجندي ورا الغطاء
+const COVER := {"heavy": 0.3, "light": 0.6}
+
+const TICKETS := 500.0
+const MAX_SQUADS := 6
+const PROD_TIME := 7.0
+const REINFORCE := 20
+const SIGHT := 34.0
+const CAP_R := 7.0
+
+const DIFF := [
+	{"name": "سهل", "income": 0.75, "think": 1.6},
+	{"name": "متوسط", "income": 1.0, "think": 1.0},
+	{"name": "صعب", "income": 1.3, "think": 0.7},
+]

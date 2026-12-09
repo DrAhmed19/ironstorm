@@ -1,0 +1,93 @@
+extends RefCounted
+## القائد الآلي: يبني ثكنة ورشاشات، يطلّع فرق متنوعة، يحتل النقاط، يهاجم المقر، وينسحب لما يخسر.
+
+const D := preload("res://scripts/defs.gd")
+
+var game
+var side := 1
+var t := 2.0
+
+func _init(g, s: int) -> void:
+	game = g
+	side = s
+
+func tick(delta: float) -> void:
+	t -= delta
+	if t > 0.0:
+		return
+	t = D.DIFF[D.difficulty].think if side == 1 else 1.0
+	_economy()
+	_command()
+
+func _economy() -> void:
+	var g = game
+	if not g.has_struct(side, "barracks"):
+		if g.mp[side] >= D.BUILD.barracks.mp:
+			_place("barracks", g.rally(side), 9.0)
+		# يجمع فلوس للثكنة بدل ما يصرفها كلها على رماة
+		if g.squad_count(side) >= 2:
+			return
+	elif g.count_struct(side, "turret") < 2 and g.mp[side] >= 200.0 and g.mun[side] >= D.BUILD.turret.mun and randf() < 0.25:
+		var spots: Array = [g.rally(side)]
+		for p in g.points:
+			if p.owner == side:
+				spots.append(p.pos)
+		_place("turret", spots.pick_random(), 6.0)
+	var type := 0
+	if g.has_struct(side, "barracks"):
+		var have := [0, 0, 0]
+		for sq in g.squads:
+			if sq.side == side:
+				have[sq.type] += 1
+		type = 1 if have[1] == 0 else (2 if have[2] < have[0] else 0)
+	g.request_squad(side, type)
+
+func _place(kind: String, around: Vector3, r: float) -> void:
+	for i in 12:
+		if game.build(side, kind, around + Vector3(randf_range(-r, r), 0, randf_range(-r, r))):
+			return
+
+func _command() -> void:
+	var g = game
+	var mine: Array = g.squads.filter(func(sq): return sq.side == side)
+	var attack_ok := mine.size() >= 4
+	var taken := {}
+	for sq in mine:
+		if sq.goal >= 0:
+			taken[sq.goal] = taken.get(sq.goal, 0) + 1
+	for sq in mine:
+		if sq.retreating or not sq.alive():
+			continue
+		var broken: bool = sq.members.size() <= 1 and sq.def.men > 2
+		if broken or sq.health() < 0.25 or (sq.pinned() and sq.health() < 0.5):
+			sq.retreat()
+			continue
+		if randf() < 0.5:
+			sq.throw_nade()
+		if sq.idle < 1.5:
+			continue
+		if attack_ok and sq.id % 3 == 0:
+			if sq.goal != -2:
+				sq.goal = -2
+				var eh: Vector3 = g.hq_pos[1 - side]
+				sq.move_to(eh + (Vector3.ZERO - eh).normalized() * 10.0)
+			continue
+		var cur: int = sq.goal
+		if cur >= 0 and g.points[cur].owner != side:
+			continue
+		var c: Vector3 = sq.center()
+		var best := -1
+		var bs := 1e9
+		for i in g.points.size():
+			var p = g.points[i]
+			var full: bool = p.owner == side and absf(p.prog) >= 1.0
+			var sc: float = c.distance_to(p.pos) + taken.get(i, 0) * 30.0 + (60.0 if full else 0.0)
+			if sc < bs:
+				bs = sc
+				best = i
+		if best >= 0 and best != cur:
+			if cur >= 0:
+				taken[cur] -= 1
+			taken[best] = taken.get(best, 0) + 1
+			sq.goal = best
+			sq.move_to(g.points[best].pos + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2)))

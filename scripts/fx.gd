@@ -1,0 +1,115 @@
+extends MeshInstance3D
+## المؤثرات: خطوط الرصاص، علامات الغطاء، الانفجارات، والقنابل الطايرة.
+
+const KIND_COL := {"heavy": Color(0.3, 1.0, 0.4), "light": Color(1.0, 0.85, 0.2), "": Color(1, 1, 1)}
+
+var game
+var im: ImmediateMesh
+var tracers: Array = []
+var marks: Array = []
+var booms: Array = []
+var nades: Array = []
+
+func setup(g) -> void:
+	game = g
+	im = ImmediateMesh.new()
+	mesh = im
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material_override = m
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func tracer(a: Vector3, b: Vector3) -> void:
+	tracers.append({"a": a, "b": b, "t": 0.0})
+
+## دائرة مكان الجندي: أخضر غطاء ثقيل، أصفر خفيف، أبيض بدون غطاء.
+func mark(p: Vector3, kind: String) -> void:
+	marks.append({"p": p, "t": 0.0, "c": KIND_COL[kind], "big": false})
+
+func ping(p: Vector3) -> void:
+	marks.append({"p": p, "t": 0.0, "c": Color(1, 1, 1), "big": true})
+
+func boom(p: Vector3) -> void:
+	booms.append({"p": p, "t": 0.0})
+
+func grenade(a: Vector3, b: Vector3, side: int) -> void:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.18
+	sm.height = 0.36
+	mi.mesh = sm
+	mi.material_override = game.smat(Color(0.1, 0.15, 0.1))
+	game.add_child(mi)
+	nades.append({"a": a, "b": b, "t": 0.0, "mi": mi, "side": side})
+
+func _process(delta: float) -> void:
+	for n in nades.duplicate():
+		n.t += delta / 1.1
+		var p: Vector3 = n.a.lerp(n.b, minf(n.t, 1.0))
+		p.y += sin(PI * minf(n.t, 1.0)) * 4.0
+		n.mi.position = p
+		if n.t >= 1.0:
+			nades.erase(n)
+			n.mi.queue_free()
+			game.explode(n.b, n.side)
+	im.clear_surfaces()
+	if game.cam_rig == null:
+		return
+	var cpos: Vector3 = game.cam_rig.cam.global_position
+	var v := PackedVector3Array()
+	var c := PackedColorArray()
+	for tr in tracers.duplicate():
+		tr.t += delta / 0.12
+		if tr.t > 1.35:
+			tracers.erase(tr)
+			continue
+		var h: Vector3 = tr.a.lerp(tr.b, minf(tr.t, 1.0))
+		var tl: Vector3 = tr.a.lerp(tr.b, clampf(tr.t - 0.35, 0.0, 1.0))
+		var sd := (h - tl).cross(cpos - h).normalized() * 0.05
+		_quad(v, c, tl - sd, tl + sd, h + sd, h - sd, Color(1.0, 0.85, 0.4, 0.95))
+	for mk in marks.duplicate():
+		mk.t += delta / (0.8 if mk.big else 1.6)
+		if mk.t > 1.0:
+			marks.erase(mk)
+			continue
+		var r0: float = 0.6 + mk.t * 1.4 if mk.big else 0.42
+		var r1: float = r0 + (0.18 if mk.big else 0.14)
+		var cc: Color = mk.c
+		cc.a = 1.0 - mk.t * mk.t
+		_ring(v, c, mk.p + Vector3(0, 0.08, 0), r0, r1, cc)
+	for bm in booms.duplicate():
+		bm.t += delta / 0.5
+		if bm.t > 1.0:
+			booms.erase(bm)
+			continue
+		var br: float = 4.5 * sqrt(bm.t)
+		var bc := Color(1.0, 0.6 - 0.35 * bm.t, 0.1, 0.85 * (1.0 - bm.t))
+		var o: Vector3 = bm.p + Vector3(0, 0.15, 0)
+		var top: Vector3 = o + Vector3(0, 2.2 * (1.0 - bm.t), 0)
+		for i in 24:
+			var a0 := TAU * i / 24.0
+			var a1 := TAU * (i + 1) / 24.0
+			_quad(v, c, top, o + Vector3(cos(a0), 0, sin(a0)) * br, o + Vector3(cos(a1), 0, sin(a1)) * br, top, bc)
+	if v.is_empty():
+		return
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in v.size():
+		im.surface_set_color(c[i])
+		im.surface_add_vertex(v[i])
+	im.surface_end()
+
+func _ring(v: PackedVector3Array, c: PackedColorArray, p: Vector3, r0: float, r1: float, col: Color) -> void:
+	for i in 20:
+		var a0 := TAU * i / 20.0
+		var a1 := TAU * (i + 1) / 20.0
+		var d0 := Vector3(cos(a0), 0, sin(a0))
+		var d1 := Vector3(cos(a1), 0, sin(a1))
+		_quad(v, c, p + d0 * r0, p + d0 * r1, p + d1 * r1, p + d1 * r0, col)
+
+func _quad(v: PackedVector3Array, c: PackedColorArray, a: Vector3, b: Vector3, d: Vector3, e: Vector3, col: Color) -> void:
+	for p in [a, b, d, a, d, e]:
+		v.append(p)
+		c.append(col)

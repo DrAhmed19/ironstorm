@@ -1,116 +1,138 @@
 extends Node3D
-## جندي واحد: يمشي بالمسار، يلتجئ للغطاء، ويرمي على أقرب عدو.
+## جندي: يمشي بالمسار، يلتجئ للغطاء، ويرمي على أقرب عدو يشوفه.
 
-const SPEED := 3.6
+const D := preload("res://scripts/defs.gd")
 
 var game
-var sq: Dictionary
+var sq
 var side := 0
 var hp := 100.0
 var dead := false
 var path := PackedVector3Array()
 var path_i := 0
-var cover_idx := -1
-var cover_normal := Vector3.ZERO
+var cover = null
 var fire_cd := 0.0
 var scan_cd := 0.0
+var still_t := 0.0
 var target = null
 var ring: MeshInstance3D
-var pin_mi: MeshInstance3D
+var mark: MeshInstance3D
+var mark_mat: StandardMaterial3D
 var flash_mi: MeshInstance3D
 var flash_t := 0.0
 
-func setup(g, s: Dictionary, sd: int, c: Color) -> void:
+func setup(g, s) -> void:
 	game = g
 	sq = s
-	side = sd
-	var body := MeshInstance3D.new()
+	side = s.side
+	hp = s.def.hp
+	var c: Color = g.col[side]
 	var cap := CapsuleMesh.new()
 	cap.radius = 0.3
 	cap.height = 1.7
-	body.mesh = cap
-	body.position.y = 0.85
-	body.material_override = g.smat(c)
-	add_child(body)
-	var head := MeshInstance3D.new()
-	var hm := SphereMesh.new()
-	hm.radius = 0.2
-	hm.height = 0.3
-	head.mesh = hm
-	head.position.y = 1.62
-	head.material_override = g.smat(c.darkened(0.45))
-	add_child(head)
-	var gun := MeshInstance3D.new()
-	var gm := BoxMesh.new()
-	gm.size = Vector3(0.08, 0.08, 0.8)
-	gun.mesh = gm
-	gun.position = Vector3(0.18, 1.15, 0.35)
-	gun.material_override = g.smat(Color(0.08, 0.08, 0.08))
-	add_child(gun)
-	ring = MeshInstance3D.new()
+	_mesh(cap, Vector3(0, 0.85, 0), g.smat(c))
+	var head := SphereMesh.new()
+	head.radius = 0.2
+	head.height = 0.32
+	_mesh(head, Vector3(0, 1.62, 0), g.smat(c.darkened(0.45)))
+	var gun := BoxMesh.new()
+	gun.size = Vector3(0.13, 0.13, 1.1) if s.def.id == "mg" else Vector3(0.08, 0.08, 0.8)
+	_mesh(gun, Vector3(0.18, 1.15, 0.4), g.smat(Color(0.08, 0.08, 0.08)))
 	var rm := CylinderMesh.new()
 	rm.top_radius = 0.55
 	rm.bottom_radius = 0.55
 	rm.height = 0.02
-	ring.mesh = rm
-	ring.position.y = 0.04
-	ring.material_override = g.smat(Color(1.0, 0.9, 0.2), true)
+	ring = _mesh(rm, Vector3(0, 0.04, 0), g.smat(Color(1.0, 0.9, 0.2), true))
 	ring.visible = false
-	add_child(ring)
-	flash_mi = MeshInstance3D.new()
+	var mb := BoxMesh.new()
+	mb.size = Vector3(0.3, 0.1, 0.3)
+	mark_mat = StandardMaterial3D.new()
+	mark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mark = _mesh(mb, Vector3(0, 2.15, 0), mark_mat)
+	mark.visible = false
 	var fm := SphereMesh.new()
 	fm.radius = 0.14
 	fm.height = 0.28
-	flash_mi.mesh = fm
-	flash_mi.position = Vector3(0.18, 1.15, 0.82)
-	flash_mi.material_override = g.smat(Color(1.0, 0.9, 0.5), true)
+	flash_mi = _mesh(fm, Vector3(0.18, 1.15, 0.95), g.smat(Color(1.0, 0.9, 0.5), true))
 	flash_mi.visible = false
-	add_child(flash_mi)
-	pin_mi = MeshInstance3D.new()
-	var pb := BoxMesh.new()
-	pb.size = Vector3(0.3, 0.1, 0.3)
-	pin_mi.mesh = pb
-	pin_mi.position.y = 2.1
-	pin_mi.material_override = g.smat(Color(1.0, 0.55, 0.1), true)
-	pin_mi.visible = false
-	add_child(pin_mi)
 	fire_cd = randf()
+
+func _mesh(m: Mesh, p: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.position = p
+	mi.material_override = mat
+	add_child(mi)
+	return mi
+
+func weapon() -> Dictionary:
+	return sq.def
+
+func own_rids() -> Array[RID]:
+	var r: Array[RID] = []
+	return r
 
 func is_moving() -> bool:
 	return path_i < path.size()
 
-func in_cover() -> bool:
-	return cover_idx >= 0 and not is_moving()
-
-func protected_from(p: Vector3) -> bool:
-	if not in_cover():
-		return false
-	var d := p - position
-	d.y = 0.0
-	return d.normalized().dot(cover_normal) < -0.3
+func aim_point() -> Vector3:
+	return position + Vector3(0, 1.1, 0)
 
 func muzzle() -> Vector3:
-	return to_global(Vector3(0.18, 1.15, 0.8))
+	return to_global(Vector3(0.18, 1.15, 0.95))
 
-func go(p: PackedVector3Array, ci: int) -> void:
+func acc_mult() -> float:
+	var m := 1.0
+	if is_moving():
+		m *= 0.8 if sq.def.id == "assault" else 0.5
+	if sq.pinned():
+		m *= 0.5
+	elif sq.suppressed():
+		m *= 0.75
+	return m
+
+## الغطاء يحمي بس من الجهة اللي وراه.
+func cover_mult(from: Vector3) -> float:
+	if cover == null or is_moving():
+		return 1.0
+	var d := from - position
+	d.y = 0.0
+	if d.normalized().dot(cover.n) < -0.3:
+		return D.COVER[cover.kind]
+	return 1.0
+
+func suppress(v: float) -> void:
+	sq.add_sup(v)
+
+func go(p: PackedVector3Array, c) -> void:
 	path = p
 	path_i = 1 if p.size() > 1 else 0
-	cover_idx = ci
-	cover_normal = game.cover_spots[ci].n if ci >= 0 else Vector3.ZERO
+	cover = c
 
 func release_cover() -> void:
-	if cover_idx >= 0:
-		game.cover_spots[cover_idx].by = null
-	cover_idx = -1
+	if cover != null:
+		cover.by = null
+	cover = null
 
 func flash() -> void:
 	flash_t = 0.06
 	flash_mi.visible = true
 
+func _speed() -> float:
+	var v: float = sq.def.speed
+	if sq.retreating:
+		return v * 1.5
+	if sq.pinned():
+		return v * 0.3
+	if sq.suppressed():
+		return v * 0.7
+	return v
+
 func tick(delta: float) -> void:
 	if dead:
 		return
 	if is_moving():
+		still_t = 0.0
 		var p := path[path_i]
 		var d := p - position
 		d.y = 0.0
@@ -118,36 +140,39 @@ func tick(delta: float) -> void:
 		if l < 0.12:
 			path_i += 1
 		else:
-			position += d / l * minf(SPEED * speed_mult() * delta, l)
+			position += d / l * minf(_speed() * delta, l)
 			if target == null:
 				_face(d, delta)
+	else:
+		still_t += delta
 	scan_cd -= delta
 	if scan_cd <= 0.0:
-		scan_cd = 0.4 + randf() * 0.2
-		target = null if sq.retreat else game.find_target(self)
+		scan_cd = 0.35 + randf() * 0.2
+		target = null if sq.retreating else game.find_target(self)
 	if target != null and (not is_instance_valid(target) or target.dead):
 		target = null
 	if target != null:
 		_face(target.position - position, delta)
 		fire_cd -= delta
-		if fire_cd <= 0.0:
-			var t: Dictionary = game.TYPES[sq.type]
-			fire_cd = randf_range(t.cd.x, t.cd.y) * (1.6 if pinned() else 1.0)
+		# الرشاش يحتاج ينصب قبل ما يرمي
+		var can := still_t >= 1.5 if sq.def.id == "mg" else true
+		if can and fire_cd <= 0.0:
+			var cd: Vector2 = sq.def.cd
+			fire_cd = randf_range(cd.x, cd.y) * (1.6 if sq.pinned() else 1.0)
 			game.shoot(self, target)
 	if flash_t > 0.0:
 		flash_t -= delta
 		if flash_t <= 0.0:
 			flash_mi.visible = false
 	ring.visible = game.selected == sq
-	pin_mi.visible = pinned()
-
-func pinned() -> bool:
-	return not sq.retreat and sq.sup >= 50.0
-
-func speed_mult() -> float:
-	if sq.retreat:
-		return 1.6
-	return 0.35 if pinned() else 1.0
+	if sq.pinned():
+		mark.visible = true
+		mark_mat.albedo_color = Color(1.0, 0.2, 0.15)
+	elif sq.suppressed():
+		mark.visible = true
+		mark_mat.albedo_color = Color(1.0, 0.6, 0.1)
+	else:
+		mark.visible = false
 
 func _face(d: Vector3, delta: float) -> void:
 	if Vector2(d.x, d.z).length() < 0.01:
@@ -165,7 +190,7 @@ func _die() -> void:
 	dead = true
 	release_cover()
 	ring.visible = false
-	pin_mi.visible = false
+	mark.visible = false
 	flash_mi.visible = false
 	game.on_death(self)
 	var tw := create_tween()
