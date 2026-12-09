@@ -26,6 +26,7 @@ var squads: Array = []
 var structs: Array = []
 var points: Array = []
 var cover_spots: Array = []
+var houses: Array = []
 var mp := [200.0, 200.0]
 var mun := [40.0, 40.0]
 var tickets := [D.TICKETS, D.TICKETS]
@@ -175,6 +176,34 @@ func make_point(p: Vector3) -> void:
 	add_child(flag)
 	points.append({"pos": p, "owner": -1, "prog": 0.0, "disc": dm, "flag": fm})
 
+## بناية يگدر يدخلها فريق واحد ويرمي من شبابيكها.
+func make_house(p: Vector3, size: Vector3) -> void:
+	var body := block(p + Vector3(0, size.y * 0.5, 0), size, MapScript.HOUSE, "")
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = MapScript.HOUSE
+	mat.roughness = 0.9
+	body.get_child(1).material_override = mat
+	houses.append({"pos": Vector3(p.x, 0, p.z), "size": size, "body": body, "mat": mat, "sq": null, "door": Vector3.ZERO, "seen": false})
+
+func house_by_body(b):
+	for h in houses:
+		if h.body == b:
+			return h
+	return null
+
+func free_house_near(p: Vector3, r: float):
+	for h in houses:
+		if h.sq == null and h.pos.distance_to(p) < r:
+			return h
+	return null
+
+func tint_house(h) -> void:
+	var c: Color = MapScript.HOUSE
+	var sq = h.sq
+	if sq != null and sq.house == h and (sq.side == 0 or demo or h.seen):
+		c = c.lerp(col[sq.side], 0.45)
+	h.mat.albedo_color = c
+
 func make_struct(kind: String, side: int, p: Vector3):
 	var d: Dictionary = D.HQ if kind == "hq" else D.BUILD[kind]
 	var s = StructScript.new()
@@ -205,6 +234,11 @@ func _bake() -> void:
 	await get_tree().physics_frame
 	for c in cover_spots:
 		c.pos = snap(c.pos)
+	# الباب: أقرب نقطة مشي قدام البناية من جهة نص الخريطة
+	for h in houses:
+		var dir: Vector3 = (Vector3.ZERO - h.pos).normalized()
+		var d := snap(h.pos + dir * (maxf(h.size.x, h.size.z) * 0.5 + 1.2))
+		h.door = Vector3(d.x, 0, d.z)
 
 func snap(p: Vector3) -> Vector3:
 	return NavigationServer3D.map_get_closest_point(nav_map, p)
@@ -331,7 +365,7 @@ func los(a: Vector3, b: Vector3, skip: Array[RID]) -> bool:
 
 ## أقرب جندي عدو بالمدى ونشوفه، وإذا ماكو جنود فأقرب مبنى.
 func find_target(sh):
-	var r: float = sh.weapon().reach
+	var r: float = sh.reach()
 	var cands := []
 	for sq in squads:
 		if sq.side == sh.side:
@@ -343,13 +377,17 @@ func find_target(sh):
 	cands.sort_custom(func(a, b): return a[0] < b[0])
 	var mine: Array[RID] = sh.own_rids()
 	for i in mini(3, cands.size()):
-		if los(sh.position, cands[i][1].position, mine):
+		var sk: Array[RID] = mine.duplicate()
+		sk.append_array(cands[i][1].own_rids())
+		if los(sh.position, cands[i][1].position, sk):
 			return cands[i][1]
 	if sh is StructScript:
 		return null
 	for b in structs:
 		if b.side != sh.side and sh.position.distance_to(b.position) < r + b.radius():
-			if los(sh.position, b.position, b.own_rids()):
+			var sk: Array[RID] = mine.duplicate()
+			sk.append_array(b.own_rids())
+			if los(sh.position, b.position, sk):
 				return b
 	return null
 
@@ -379,7 +417,7 @@ func explode(p: Vector3, side: int) -> void:
 			var d: float = e.position.distance_to(p)
 			if d < r:
 				hit = true
-				e.damage(D.NADE.dmg * (1.0 - 0.6 * d / r))
+				e.damage(D.NADE.dmg * (1.0 - 0.6 * d / r) * (1.3 if e.house != null else 1.0))
 		if hit:
 			sq.add_sup(50.0)
 	for b in structs.duplicate():
@@ -391,6 +429,10 @@ func on_death(s) -> void:
 	var sq = s.sq
 	sq.members.erase(s)
 	if not sq.alive():
+		for h in [sq.house, sq.house_goal]:
+			if h != null and h.sq == sq:
+				h.sq = null
+				tint_house(h)
 		squads.erase(sq)
 		if selected == sq:
 			selected = null
@@ -501,7 +543,14 @@ func _fog(delta: float) -> void:
 				if p.distance_squared_to(e.position) < r2:
 					seen = true
 					break
-			e.visible = seen
+			e.spotted = seen
+			e.visible = seen and e.house == null
+	for h in houses:
+		if h.sq != null and h.sq.side == 1:
+			var was: bool = h.seen
+			h.seen = h.sq.members.any(func(m): return m.spotted)
+			if was != h.seen:
+				tint_house(h)
 
 func _process(delta: float) -> void:
 	if demo and ready_ok:

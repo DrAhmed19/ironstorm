@@ -15,6 +15,8 @@ var nade_cd := 0.0
 var idle := 0.0
 var goal := -1
 var heal_t := 0.0
+var house = null
+var house_goal = null
 
 func _init(g, i: int, s: int, t: int) -> void:
 	game = g
@@ -57,6 +59,10 @@ func add_sup(v: float) -> void:
 func state_text() -> String:
 	if retreating:
 		return "تنسحب"
+	if house != null:
+		return "متحصنة"
+	if house_goal != null:
+		return "تدخل البناية"
 	if pinned():
 		return "مثبّتة!"
 	if suppressed():
@@ -77,6 +83,12 @@ func retreat() -> void:
 
 ## كل جندي ياخذ أقرب مكان غطاء فارغ يحميه من جهة العدو، والباقي يتوزعون حول النقطة.
 func _move(dest: Vector3, show: bool) -> void:
+	exit_house()
+	if house_goal != null:
+		if house_goal.sq == self:
+			house_goal.sq = null
+		game.tint_house(house_goal)
+		house_goal = null
 	dest = game.snap(dest)
 	idle = 0.0
 	for m in members:
@@ -117,6 +129,48 @@ func _move(dest: Vector3, show: bool) -> void:
 	if show:
 		game.fx.ping(dest)
 
+## تمشي لباب البناية وتدخلها. البناية تنحجز إلها من هسه.
+func garrison(h) -> bool:
+	if house == h:
+		return true
+	if h.sq != null:
+		return false
+	_move(h.door, false)
+	retreating = false
+	house_goal = h
+	h.sq = self
+	game.tint_house(h)
+	return true
+
+func _enter(h) -> void:
+	house = h
+	house_goal = null
+	var n := members.size()
+	var hs: Vector3 = h.size * 0.5 + Vector3(0.3, 0, 0.3)
+	for i in n:
+		var m = members[i]
+		m.release_cover()
+		m.path = PackedVector3Array()
+		m.path_i = 0
+		m.house = h
+		var dir := Vector3(cos(TAU * i / n + 0.3), 0, sin(TAU * i / n + 0.3))
+		var k: float = minf(hs.x / maxf(absf(dir.x), 0.001), hs.z / maxf(absf(dir.z), 0.001))
+		m.position = h.pos + dir * k
+		m.visible = false
+	game.tint_house(h)
+
+func exit_house() -> void:
+	if house == null:
+		return
+	var h = house
+	house = null
+	h.sq = null
+	for m in members:
+		m.house = null
+		m.position = game.snap(h.door + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)))
+		m.visible = side == 0 or game.demo or m.spotted
+	game.tint_house(h)
+
 func nade_target():
 	if not def.nade or nade_cd > 0.0 or retreating or game.mun[side] < D.NADE.mun:
 		return null
@@ -127,7 +181,7 @@ func nade_target():
 			if osq.side == side:
 				continue
 			for e in osq.members:
-				if side == 0 and not e.visible:
+				if side == 0 and not e.spotted:
 					continue
 				var d: float = m.position.distance_to(e.position)
 				if d > D.NADE.reach:
@@ -159,6 +213,8 @@ func tick(delta: float) -> void:
 	idle = 0.0 if mv else idle + delta
 	if not alive():
 		return
+	if house_goal != null and not mv and Vector2(center().x - house_goal.door.x, center().z - house_goal.door.z).length() < 4.0:
+		_enter(house_goal)
 	var home: bool = center().distance_to(game.hq_pos[side]) < 17.0
 	if retreating and home and not mv:
 		retreating = false

@@ -83,6 +83,8 @@ func _tap(pos: Vector2) -> void:
 		if sq.side != 0:
 			continue
 		for s in sq.members:
+			if not s.visible:
+				continue
 			var wp: Vector3 = s.global_position + Vector3(0, 0.9, 0)
 			if cam.is_position_behind(wp):
 				continue
@@ -92,8 +94,26 @@ func _tap(pos: Vector2) -> void:
 				best = sq
 	if best != null:
 		game.select(best)
-	elif game.selected != null and g != null:
+		return
+	var h = _house_at(pos)
+	if h != null:
+		if h.sq != null and h.sq.side == 0 and h.sq.house == h:
+			game.select(h.sq)
+		elif game.selected != null:
+			if game.selected.garrison(h):
+				game.fx.ping(h.door)
+			else:
+				game.ui.note("البناية مشغولة")
+		return
+	if game.selected != null and g != null:
 		game.selected.move_to(g, true)
+
+func _house_at(pos: Vector2):
+	var cam: Camera3D = game.cam_rig.cam
+	var o := cam.project_ray_origin(pos)
+	var q := PhysicsRayQueryParameters3D.create(o, o + cam.project_ray_normal(pos) * 400.0)
+	var r: Dictionary = game.get_world_3d().direct_space_state.intersect_ray(q)
+	return game.house_by_body(r.collider) if not r.is_empty() else null
 
 func _unhandled_input(ev: InputEvent) -> void:
 	var cam = game.cam_rig

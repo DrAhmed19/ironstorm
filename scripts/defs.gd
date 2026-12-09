@@ -19,7 +19,7 @@ const HQ := {"name": "المقر", "hp": 3000.0, "size": Vector3(8, 4, 6)}
 const TURRET_W := {"reach": 30.0, "acc": 0.5, "dmg": 12.0, "sup": 10.0, "cd": Vector2(0.25, 0.45)}
 const NADE := {"mun": 25, "cd": 20.0, "reach": 18.0, "radius": 4.5, "dmg": 130.0}
 ## مضاعف فرصة الإصابة لما الجندي ورا الغطاء
-const COVER := {"heavy": 0.3, "light": 0.6}
+const COVER := {"heavy": 0.3, "light": 0.6, "house": 0.3}
 
 const TICKETS := 500.0
 const MAX_SQUADS := 6

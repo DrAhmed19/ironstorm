@@ -15,6 +15,7 @@ var build_box: VBoxContainer
 var build_btns := {}
 var nade_b: Button
 var back_b: Button
+var out_b: Button
 var place_box: HBoxContainer
 var place_l: Label
 var cards_box: HBoxContainer
@@ -146,6 +147,9 @@ func setup(g) -> void:
 	_at(nade_b, Vector2(0, 1), Vector2(16, -214), Vector2(120, 84))
 	back_b = _btn("انسحاب", Vector2(120, 84), _retreat)
 	_at(back_b, Vector2(0, 1), Vector2(144, -214), Vector2(120, 84))
+	out_b = _btn("اطلع من\nالبناية", Vector2(120, 84), _exit_house)
+	out_b.add_theme_font_size_override("font_size", 19)
+	_at(out_b, Vector2(0, 1), Vector2(272, -214), Vector2(120, 84))
 
 	cards_box = HBoxContainer.new()
 	cards_box.add_theme_constant_override("separation", 8)
@@ -166,7 +170,7 @@ func setup(g) -> void:
 	_at(place_box, Vector2(0.5, 1), Vector2(-180, -132), Vector2(360, 76))
 
 	hint = Label.new()
-	hint.text = "اسحب لتحريك الكاميرا • إصبعين للتكبير والتدوير • اضغط فرقة ثم مكان\nالدائرة الخضراء غطاء ثقيل، الصفراء خفيف، البيضاء مكشوف"
+	hint.text = "اسحب لتحريك الكاميرا • إصبعين للتكبير والتدوير • اضغط فرقة ثم مكان أو بناية تتحصن بيها\nالدائرة الخضراء غطاء ثقيل، الصفراء خفيف، البيضاء مكشوف"
 	hint.add_theme_font_size_override("font_size", 18)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -221,6 +225,13 @@ func _produce(i: int) -> void:
 func _nade() -> void:
 	if game.selected != null and not game.selected.throw_nade():
 		note("ماكو عدو قريب تشوفه، أو الذخيرة ما تكفي")
+
+func _exit_house() -> void:
+	if game.selected != null and game.selected.house != null:
+		var sq = game.selected
+		var h = sq.house
+		sq.exit_house()
+		sq.move_to(h.door + (h.door - h.pos).normalized() * 3.0)
 
 func _retreat() -> void:
 	if game.selected != null:
@@ -319,6 +330,7 @@ func _process(delta: float) -> void:
 		build_btns[key].disabled = game.mp[0] < d.mp or game.mun[0] < d.mun
 	var sel = game.selected
 	back_b.visible = sel != null
+	out_b.visible = sel != null and sel.house != null
 	nade_b.visible = sel != null and sel.def.nade
 	if nade_b.visible:
 		nade_b.disabled = sel.nade_target() == null

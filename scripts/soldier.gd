@@ -11,6 +11,9 @@ var dead := false
 var path := PackedVector3Array()
 var path_i := 0
 var cover = null
+## البناية اللي متحصن بيها، و spotted يعني العدو شايفه
+var house = null
+var spotted := true
 var fire_cd := 0.0
 var scan_cd := 0.0
 var still_t := 0.0
@@ -68,15 +71,20 @@ func _mesh(m: Mesh, p: Vector3, mat: Material) -> MeshInstance3D:
 func weapon() -> Dictionary:
 	return sq.def
 
+func reach() -> float:
+	return sq.def.reach + (3.0 if house != null else 0.0)
+
 func own_rids() -> Array[RID]:
 	var r: Array[RID] = []
+	if house != null:
+		r.append(house.body.get_rid())
 	return r
 
 func is_moving() -> bool:
 	return path_i < path.size()
 
 func aim_point() -> Vector3:
-	return position + Vector3(0, 1.1, 0)
+	return position + Vector3(0, 1.5 if house != null else 1.1, 0)
 
 func muzzle() -> Vector3:
 	return to_global(Vector3(0.18, 1.15, 0.95))
@@ -93,6 +101,8 @@ func acc_mult() -> float:
 
 ## الغطاء يحمي بس من الجهة اللي وراه.
 func cover_mult(from: Vector3) -> float:
+	if house != null:
+		return D.COVER.house
 	if cover == null or is_moving():
 		return 1.0
 	var d := from - position
@@ -102,7 +112,7 @@ func cover_mult(from: Vector3) -> float:
 	return 1.0
 
 func suppress(v: float) -> void:
-	sq.add_sup(v)
+	sq.add_sup(v * (0.5 if house != null else 1.0))
 
 func go(p: PackedVector3Array, c) -> void:
 	path = p

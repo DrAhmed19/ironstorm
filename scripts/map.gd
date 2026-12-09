@@ -28,7 +28,7 @@ static func build(g) -> void:
 		_line(g, -w[0], -w[1], w[2], w[3], w[4])
 	for b in [[-18, 8, 7, 6, 7], [-36, 18, 6, 5, 9], [8, 18, 6, 6, 6], [-4, 44, 8, 5, 5], [-46, -10, 7, 5, 6]]:
 		for sgn in [1, -1]:
-			g.block(Vector3(b[0] * sgn, b[3] * 0.5, b[1] * sgn), Vector3(b[2], b[3], b[4]), HOUSE, "")
+			g.make_house(Vector3(b[0] * sgn, 0, b[1] * sgn), Vector3(b[2], b[3], b[4]))
 
 static func _line(g, x: float, z: float, along_x: bool, length: float, kind: String) -> void:
 	var h := 0.9 if kind == "heavy" else 0.6

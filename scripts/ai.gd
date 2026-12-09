@@ -66,6 +66,14 @@ func _command() -> void:
 			sq.throw_nade()
 		if sq.idle < 1.5:
 			continue
+		if sq.house != null:
+			if randf() > 0.1:
+				continue
+		elif sq.goal >= 0 and g.points[sq.goal].owner == side:
+			var h = g.free_house_near(sq.center(), 16.0)
+			if h != null and randf() < (0.7 if sq.def.id == "mg" else 0.3):
+				sq.garrison(h)
+				continue
 		if attack_ok and sq.id % 3 == 0:
 			if sq.goal != -2:
 				sq.goal = -2
