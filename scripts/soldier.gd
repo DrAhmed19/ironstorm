@@ -16,6 +16,7 @@ var fire_cd := 0.0
 var scan_cd := 0.0
 var target = null
 var ring: MeshInstance3D
+var pin_mi: MeshInstance3D
 var flash_mi: MeshInstance3D
 var flash_t := 0.0
 
@@ -65,6 +66,14 @@ func setup(g, s: Dictionary, sd: int, c: Color) -> void:
 	flash_mi.material_override = g.smat(Color(1.0, 0.9, 0.5), true)
 	flash_mi.visible = false
 	add_child(flash_mi)
+	pin_mi = MeshInstance3D.new()
+	var pb := BoxMesh.new()
+	pb.size = Vector3(0.3, 0.1, 0.3)
+	pin_mi.mesh = pb
+	pin_mi.position.y = 2.1
+	pin_mi.material_override = g.smat(Color(1.0, 0.55, 0.1), true)
+	pin_mi.visible = false
+	add_child(pin_mi)
 	fire_cd = randf()
 
 func is_moving() -> bool:
@@ -109,26 +118,36 @@ func tick(delta: float) -> void:
 		if l < 0.12:
 			path_i += 1
 		else:
-			position += d / l * minf(SPEED * delta, l)
+			position += d / l * minf(SPEED * speed_mult() * delta, l)
 			if target == null:
 				_face(d, delta)
 	scan_cd -= delta
 	if scan_cd <= 0.0:
 		scan_cd = 0.4 + randf() * 0.2
-		target = game.find_target(self)
+		target = null if sq.retreat else game.find_target(self)
 	if target != null and (not is_instance_valid(target) or target.dead):
 		target = null
 	if target != null:
 		_face(target.position - position, delta)
 		fire_cd -= delta
 		if fire_cd <= 0.0:
-			fire_cd = randf_range(0.8, 1.4)
+			var t: Dictionary = game.TYPES[sq.type]
+			fire_cd = randf_range(t.cd.x, t.cd.y) * (1.6 if pinned() else 1.0)
 			game.shoot(self, target)
 	if flash_t > 0.0:
 		flash_t -= delta
 		if flash_t <= 0.0:
 			flash_mi.visible = false
 	ring.visible = game.selected == sq
+	pin_mi.visible = pinned()
+
+func pinned() -> bool:
+	return not sq.retreat and sq.sup >= 50.0
+
+func speed_mult() -> float:
+	if sq.retreat:
+		return 1.6
+	return 0.35 if pinned() else 1.0
 
 func _face(d: Vector3, delta: float) -> void:
 	if Vector2(d.x, d.z).length() < 0.01:
@@ -146,6 +165,7 @@ func _die() -> void:
 	dead = true
 	release_cover()
 	ring.visible = false
+	pin_mi.visible = false
 	flash_mi.visible = false
 	game.on_death(self)
 	var tw := create_tween()

@@ -6,7 +6,9 @@ var root: Control
 var res_l: Label
 var tk_l: Label
 var bars := []
-var build_b: Button
+var build_bs := []
+var nade_b: Button
+var back_b: Button
 var prod_bar: ProgressBar
 var sq_box: HBoxContainer
 var msg: Label
@@ -86,17 +88,29 @@ func setup(g) -> void:
 	top.add_child(tk_l)
 	top.add_child(bars[1])
 
-	build_b = Button.new()
-	build_b.text = "فرقة جديدة\n" + str(int(game.COST))
-	_place(build_b, Vector2(1, 1), Vector2(-226, -136), Vector2(210, 110))
-	build_b.pressed.connect(func(): game.request_squad(0))
-	root.add_child(build_b)
+	for i in game.TYPES.size():
+		var t: Dictionary = game.TYPES[i]
+		var bb := Button.new()
+		bb.text = "%s\n%d" % [t.name, t.cost]
+		_place(bb, Vector2(1, 1), Vector2(-136 - (2 - i) * 128, -134), Vector2(120, 108))
+		bb.pressed.connect(func(): game.request_squad(0, i))
+		root.add_child(bb)
+		build_bs.append(bb)
+	nade_b = Button.new()
+	_place(nade_b, Vector2(1, 1), Vector2(-136, -238), Vector2(120, 90))
+	nade_b.pressed.connect(func(): game.throw_nade(game.selected))
+	root.add_child(nade_b)
+	back_b = Button.new()
+	back_b.text = "انسحاب"
+	_place(back_b, Vector2(1, 1), Vector2(-264, -238), Vector2(120, 90))
+	back_b.pressed.connect(func(): game.retreat(game.selected))
+	root.add_child(back_b)
 	prod_bar = ProgressBar.new()
 	prod_bar.show_percentage = false
 	prod_bar.max_value = game.PROD_TIME
 	prod_bar.add_theme_stylebox_override("fill", _box(Color(1, 0.85, 0.3), 4))
 	prod_bar.add_theme_stylebox_override("background", _box(Color(0, 0, 0, 0.5), 4))
-	_place(prod_bar, Vector2(1, 1), Vector2(-226, -20), Vector2(210, 10))
+	_place(prod_bar, Vector2(1, 1), Vector2(-392, -20), Vector2(376, 10))
 	root.add_child(prod_bar)
 
 	sq_box = HBoxContainer.new()
@@ -138,7 +152,8 @@ func refresh() -> void:
 			continue
 		n += 1
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(110, 96)
+		b.custom_minimum_size = Vector2(100, 96)
+		b.add_theme_font_size_override("font_size", 20)
 		b.set_meta("sq", sq)
 		b.set_meta("n", n)
 		b.pressed.connect(_on_sq.bind(sq))
@@ -156,12 +171,13 @@ func _on_sq(sq) -> void:
 func _update_btns() -> void:
 	for b in sq_btns:
 		var sq = b.get_meta("sq")
-		b.text = "فرقة %d\n%s" % [b.get_meta("n"), "●".repeat(sq.m.size())]
+		var state := "انسحاب" if sq.retreat else ("مثبتة" if sq.sup >= 50.0 else "●".repeat(sq.m.size()))
+		b.text = "%s %d\n%s" % [game.TYPES[sq.type].name, b.get_meta("n"), state]
 		var sel: bool = game.selected == sq
 		b.modulate = Color(1.0, 0.92, 0.45) if sel else Color(1, 1, 1)
 
 func blocks(pos: Vector2) -> bool:
-	var list: Array = [build_b, restart] + sq_btns
+	var list: Array = [nade_b, back_b, restart] + build_bs + sq_btns
 	for c in list:
 		if is_instance_valid(c) and c.is_visible_in_tree() and c.get_global_rect().has_point(pos):
 			return true
@@ -181,7 +197,14 @@ func _process(delta: float) -> void:
 	bars[1].value = game.tickets[1]
 	var busy: bool = game.prod[0] >= 0.0
 	prod_bar.value = (game.PROD_TIME - game.prod[0]) if busy else 0.0
-	build_b.disabled = busy or game.mp[0] < game.COST or game.squad_count(0) >= game.MAX_SQUADS
+	for i in build_bs.size():
+		build_bs[i].disabled = busy or game.mp[0] < game.TYPES[i].cost or game.squad_count(0) >= game.MAX_SQUADS
+	var sel = game.selected
+	back_b.visible = sel != null
+	nade_b.visible = sel != null and game.TYPES[sel.type].nade
+	if nade_b.visible:
+		nade_b.disabled = game.nade_target(sel) == null
+		nade_b.text = "قنبلة" if sel.nade_cd <= 0.0 else "قنبلة\n%d" % ceili(sel.nade_cd)
 	if hint_t > 0.0:
 		hint_t -= delta
 		hint.modulate.a = clampf(hint_t, 0.0, 1.0)

@@ -4,7 +4,17 @@ extends Node3D
 const SoldierScript := preload("res://scripts/soldier.gd")
 const CamScript := preload("res://scripts/cam.gd")
 const UIScript := preload("res://scripts/ui.gd")
+const UpdaterScript := preload("res://scripts/updater.gd")
 
+const TYPES := [
+	{"name": "رماة", "cost": 100, "men": 4, "range": 26.0, "acc": 0.6, "dmg": 20.0, "sup": 6.0, "cd": Vector2(0.8, 1.4), "nade": true},
+	{"name": "رشاش", "cost": 130, "men": 3, "range": 31.0, "acc": 0.45, "dmg": 11.0, "sup": 8.0, "cd": Vector2(0.25, 0.45), "nade": false},
+	{"name": "اقتحام", "cost": 120, "men": 5, "range": 18.0, "acc": 0.75, "dmg": 20.0, "sup": 4.0, "cd": Vector2(0.6, 1.0), "nade": true},
+]
+const NADE_CD := 25.0
+const NADE_RANGE := 18.0
+const NADE_R := 4.5
+const REINFORCE := 20.0
 const COST := 100.0
 const PROD_TIME := 6.0
 const MAX_SQUADS := 6
@@ -26,10 +36,13 @@ var cover_spots: Array = []
 var mp := [150.0, 150.0]
 var tickets := [TICKETS, TICKETS]
 var prod := [-1.0, -1.0]
+var prod_type := [0, 0]
 var hq := [Vector3(-46, 0, 46), Vector3(46, 0, -46)]
 var col := [Color(0.25, 0.5, 1.0), Color(0.95, 0.25, 0.2)]
 var selected = null
 var ai_t := 0.0
+var nades: Array = []
+var booms: Array = []
 var next_id := 1
 var tracers: Array = []
 var markers: Array = []
@@ -86,10 +99,12 @@ func _ready() -> void:
 	await _bake()
 	for s in 2:
 		for k in 2:
-			_spawn_squad(s, k)
+			_spawn_squad(s, 0 if k == 0 else 1 + s, k)
 	if demo:
 		selected = squads[0]
 	ready_ok = true
+	if not demo:
+		add_child(UpdaterScript.new())
 
 func _env() -> void:
 	var we := WorldEnvironment.new()
@@ -233,27 +248,117 @@ func squad_count(side: int) -> int:
 			n += 1
 	return n
 
-func _spawn_squad(side: int, k := 0) -> void:
-	var sq := {"id": next_id, "side": side, "m": [], "idle": 0.0, "goal": -1}
+func _spawn_squad(side: int, type := 0, k := 0) -> void:
+	var sq := {"id": next_id, "side": side, "m": [], "idle": 0.0, "goal": -1,
+		"type": type, "sup": 0.0, "retreat": false, "nade_cd": 0.0, "heal_t": 0.0}
 	next_id += 1
 	var dir: Vector3 = (Vector3.ZERO - hq[side]).normalized()
 	var base: Vector3 = hq[side] + dir * 9.0
 	var right := dir.cross(Vector3.UP)
-	for i in 4:
-		var s = SoldierScript.new()
-		s.setup(self, sq, side, col[side])
-		s.position = base + right * ((i - 1.5) * 1.3)
-		s.rotation.y = atan2(dir.x, dir.z)
-		add_child(s)
-		sq.m.append(s)
+	for i in TYPES[type].men:
+		_add_soldier(sq, base + right * ((i - (TYPES[type].men - 1) * 0.5) * 1.3), dir)
 	squads.append(sq)
 	order_move(sq, base + dir * (7.0 + k * 3.0) + right * (k * 7.0 - 3.5))
 	ui.refresh()
 
-func request_squad(side: int) -> bool:
-	if prod[side] >= 0.0 or mp[side] < COST or squad_count(side) >= MAX_SQUADS:
+func _add_soldier(sq: Dictionary, p: Vector3, dir: Vector3) -> Node3D:
+	var s = SoldierScript.new()
+	s.setup(self, sq, sq.side, col[sq.side])
+	s.position = p
+	s.rotation.y = atan2(dir.x, dir.z)
+	add_child(s)
+	sq.m.append(s)
+	return s
+
+func retreat(sq: Dictionary) -> void:
+	if sq == null or sq.m.is_empty():
+		return
+	order_move(sq, hq[sq.side] + (Vector3.ZERO - hq[sq.side]).normalized() * 9.0)
+	sq.retreat = true
+	sq.goal = -1
+	ui.refresh()
+
+func nade_target(sq: Dictionary):
+	if not TYPES[sq.type].nade or sq.nade_cd > 0.0 or sq.retreat:
+		return null
+	var best = null
+	var bd := NADE_RANGE
+	for s in sq.m:
+		for other in squads:
+			if other.side == sq.side:
+				continue
+			for e in other.m:
+				var d: float = s.position.distance_to(e.position)
+				if d < bd:
+					bd = d
+					best = [s, e]
+	return best
+
+func throw_nade(sq: Dictionary) -> bool:
+	if sq == null:
 		return false
-	mp[side] -= COST
+	var t = nade_target(sq)
+	if t == null:
+		return false
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.18
+	sm.height = 0.36
+	mi.mesh = sm
+	mi.material_override = smat(Color(0.1, 0.15, 0.1))
+	add_child(mi)
+	nades.append({"a": t[0].muzzle(), "b": t[1].position, "t": 0.0, "mi": mi, "side": sq.side})
+	sq.nade_cd = NADE_CD
+	return true
+
+func _explode(p: Vector3, side: int) -> void:
+	booms.append({"p": p, "t": 0.0})
+	for other in squads.duplicate():
+		if other.side == side:
+			continue
+		var caught := false
+		for e in other.m.duplicate():
+			var d: float = e.position.distance_to(p)
+			if d < NADE_R:
+				caught = true
+				e.damage(120.0 * (1.0 - 0.6 * d / NADE_R) * (0.5 if other.retreat else 1.0))
+		if caught:
+			other.sup = minf(100.0, other.sup + 45.0)
+
+func _squad_states(delta: float) -> void:
+	for sq in squads:
+		sq.nade_cd = maxf(0.0, sq.nade_cd - delta)
+		sq.sup = maxf(0.0, sq.sup - 15.0 * delta)
+		var home: bool = not sq.m.is_empty() and sq.m[0].position.distance_to(hq[sq.side]) < 16.0
+		if sq.retreat and home and not sq.m.any(func(s): return s.is_moving()):
+			sq.retreat = false
+			ui.refresh()
+		# تعويض الجنود قرب المقر
+		if home and not sq.retreat and sq.m.size() < TYPES[sq.type].men and mp[sq.side] >= REINFORCE:
+			sq.heal_t += delta
+			if sq.heal_t >= 2.0:
+				sq.heal_t = 0.0
+				mp[sq.side] -= REINFORCE
+				var near: Vector3 = sq.m[0].position
+				_add_soldier(sq, NavigationServer3D.map_get_closest_point(nav_map, near + Vector3(0.9, 0, 0.9)), -hq[sq.side].normalized())
+				ui.refresh()
+
+	for n in nades.duplicate():
+		n.t += delta / 1.1
+		var p: Vector3 = n.a.lerp(n.b, minf(n.t, 1.0))
+		p.y += sin(PI * minf(n.t, 1.0)) * 4.0
+		n.mi.position = p
+		if n.t >= 1.0:
+			nades.erase(n)
+			n.mi.queue_free()
+			_explode(n.b, n.side)
+
+func request_squad(side: int, type := 0) -> bool:
+	var cost: float = TYPES[type].cost
+	if prod[side] >= 0.0 or mp[side] < cost or squad_count(side) >= MAX_SQUADS:
+		return false
+	mp[side] -= cost
+	prod_type[side] = type
 	prod[side] = PROD_TIME
 	return true
 
@@ -262,6 +367,7 @@ func select(sq) -> void:
 	ui.refresh()
 
 func order_move(sq: Dictionary, dest: Vector3) -> void:
+	sq.retreat = false
 	dest = NavigationServer3D.map_get_closest_point(nav_map, dest)
 	var mem: Array = sq.m.filter(func(s): return not s.dead)
 	if mem.is_empty():
@@ -311,7 +417,7 @@ func find_target(s):
 			continue
 		for e in sq.m:
 			var d: float = s.position.distance_to(e.position)
-			if d < RANGE:
+			if d < TYPES[s.sq.type].range:
 				cands.append([d, e])
 	cands.sort_custom(func(a, b): return a[0] < b[0])
 	for i in mini(3, cands.size()):
@@ -321,19 +427,23 @@ func find_target(s):
 
 func shoot(a, t) -> void:
 	var d: float = a.position.distance_to(t.position)
-	var acc := 0.6 - d / 70.0
+	var w: Dictionary = TYPES[a.sq.type]
+	var acc: float = w.acc - d / 70.0
+	if a.pinned():
+		acc *= 0.5
 	if a.is_moving():
 		acc *= 0.5
 	if t.protected_from(a.position):
 		acc *= 0.35
 	var hit := randf() < acc
+	t.sq.sup = minf(100.0, t.sq.sup + w.sup * (0.4 if t.protected_from(a.position) else 1.0))
 	var to: Vector3 = t.position + Vector3(0, 1.1, 0)
 	if not hit:
 		to += Vector3(randf_range(-1.2, 1.2), randf_range(-0.6, 0.8), randf_range(-1.2, 1.2))
 	tracers.append({"a": a.muzzle(), "b": to, "t": 0.0})
 	a.flash()
 	if hit:
-		t.damage(20.0)
+		t.damage(w.dmg * (0.5 if t.sq.retreat else 1.0))
 
 func on_death(s) -> void:
 	tickets[s.side] -= 4.0
@@ -357,6 +467,7 @@ func _physics_process(delta: float) -> void:
 			if is_instance_valid(s) and not s.dead and s.is_moving():
 				moving = true
 		sq.idle = 0.0 if moving else sq.idle + delta
+	_squad_states(delta)
 	_points(delta)
 	_economy(delta)
 	ai_t -= delta
@@ -408,7 +519,7 @@ func _economy(delta: float) -> void:
 		if prod[s] >= 0.0:
 			prod[s] -= delta
 			if prod[s] < 0.0:
-				_spawn_squad(s)
+				_spawn_squad(s, prod_type[s])
 	var diff: int = own[0] - own[1]
 	if diff > 0:
 		tickets[1] -= diff * 0.8 * delta
@@ -419,14 +530,22 @@ func _economy(delta: float) -> void:
 		ui.end(tickets[1] <= 0.0)
 
 func _ai(side: int) -> void:
-	if mp[side] >= COST:
-		request_squad(side)
+	if prod[side] < 0.0 and squad_count(side) < MAX_SQUADS:
+		var want := (next_id + side) % 3
+		request_squad(side, want)
+	for sq in squads:
+		if sq.side != side or sq.retreat:
+			continue
+		if sq.m.size() == 1:
+			retreat(sq)
+		elif randf() < 0.35:
+			throw_nade(sq)
 	var taken := {}
 	for sq in squads:
 		if sq.side == side and sq.goal >= 0:
 			taken[sq.goal] = taken.get(sq.goal, 0) + 1
 	for sq in squads:
-		if sq.side != side or sq.idle < 1.5 or sq.m.is_empty():
+		if sq.side != side or sq.retreat or sq.idle < 1.5 or sq.m.is_empty():
 			continue
 		var cur: int = sq.goal
 		if cur >= 0 and points[cur].owner != side:
@@ -482,6 +601,19 @@ func _process(delta: float) -> void:
 			var p: Vector3 = mk.p + Vector3(0, 0.08, 0)
 			_quad(verts, cols, p + Vector3(cos(a0), 0, sin(a0)) * r0, p + Vector3(cos(a0), 0, sin(a0)) * r1,
 				p + Vector3(cos(a1), 0, sin(a1)) * r1, p + Vector3(cos(a1), 0, sin(a1)) * r0, c)
+	for bm in booms.duplicate():
+		bm.t += delta / 0.5
+		if bm.t > 1.0:
+			booms.erase(bm)
+			continue
+		var br: float = NADE_R * sqrt(bm.t)
+		var bc := Color(1.0, 0.6 - 0.35 * bm.t, 0.1, 0.85 * (1.0 - bm.t))
+		for i in 24:
+			var a0 := TAU * i / 24.0
+			var a1 := TAU * (i + 1) / 24.0
+			var o: Vector3 = bm.p + Vector3(0, 0.15, 0)
+			var top: Vector3 = o + Vector3(0, 2.2 * (1.0 - bm.t), 0)
+			_quad(verts, cols, top, o + Vector3(cos(a0), 0, sin(a0)) * br, o + Vector3(cos(a1), 0, sin(a1)) * br, top, bc)
 	if verts.is_empty():
 		return
 	fx_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
