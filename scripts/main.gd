@@ -16,11 +16,18 @@ const NADE_RANGE := 18.0
 const NADE_R := 4.5
 const REINFORCE := 20.0
 const COST := 100.0
+const StructScript := preload("res://scripts/structure.gd")
+const BUILD := {
+	"barracks": {"name": "ثكنة", "cost": 150, "hp": 600.0, "size": Vector3(5, 3, 4)},
+	"turret": {"name": "رشاش ثابت", "cost": 120, "hp": 300.0, "size": Vector3(1.8, 1.4, 1.8)},
+	"sandbag": {"name": "ساتر", "cost": 30, "hp": 150.0, "size": Vector3(4, 0.9, 0.6)},
+}
+const HQ_HP := 2500.0
 const PROD_TIME := 6.0
 const MAX_SQUADS := 6
 const RANGE := 26.0
 const CAP_R := 7.0
-const TICKETS := 400.0
+const TICKETS := 600.0
 
 var demo := false
 var ready_ok := false
@@ -42,6 +49,9 @@ var col := [Color(0.25, 0.5, 1.0), Color(0.95, 0.25, 0.2)]
 var selected = null
 var ai_t := 0.0
 var nades: Array = []
+var structs: Array = []
+var place_mode := ""
+var rebake := false
 var booms: Array = []
 var next_id := 1
 var tracers: Array = []
@@ -135,7 +145,7 @@ func _build_map() -> void:
 	add_child(nav_region)
 	_block(Vector3(0, -0.5, 0), Vector3(130, 1, 130), Color(0.56, 0.5, 0.36), false)
 	for s in 2:
-		_block(hq[s] + Vector3(0, 2, 0), Vector3(8, 4, 6), col[s].darkened(0.35), false)
+		_make_struct("hq", s, hq[s])
 	var pts := [Vector3(-28, 0, -8), Vector3(-12, 0, 30)]
 	_make_point(Vector3.ZERO)
 	for p in pts:
@@ -156,11 +166,79 @@ func _build_map() -> void:
 		for sgn in [1, -1]:
 			_block(Vector3(b[0] * sgn, b[3] * 0.5, b[1] * sgn), Vector3(b[2], b[3], b[4]), Color(0.62, 0.58, 0.5), false)
 
+func _make_struct(kind: String, side: int, p: Vector3) -> void:
+	var d: Dictionary = BUILD.get(kind, {"hp": HQ_HP, "size": Vector3(8, 4, 6)})
+	var s = StructScript.new()
+	s.game = self
+	s.kind = kind
+	s.side = side
+	s.hp = d.hp
+	s.max_hp = d.hp
+	s.size = d.size
+	s.position = Vector3(p.x, 0, p.z)
+	add_child(s)
+	s.setup_visuals()
+	var c: Color = Color(0.7, 0.62, 0.4) if kind == "sandbag" else col[side].darkened(0.35 if kind == "hq" else 0.2)
+	var before := cover_spots.size()
+	s.body = _block(s.position + Vector3(0, s.size.y * 0.5, 0), s.size, c, kind == "sandbag")
+	s.spots = cover_spots.slice(before)
+	structs.append(s)
+
+func has_barracks(side: int) -> bool:
+	return structs.any(func(s): return s.side == side and s.kind == "barracks")
+
+## البناء قرب المقر أو قرب نقطة تملكها، وبمكان فارغ.
+func can_place(side: int, kind: String, p: Vector3) -> bool:
+	if mp[side] < BUILD[kind].cost or absf(p.x) > 60.0 or absf(p.z) > 60.0:
+		return false
+	var near: bool = p.distance_to(hq[side]) < 28.0
+	for pt in points:
+		if pt.owner == side and p.distance_to(pt.pos) < CAP_R + 4.0:
+			near = true
+	if not near:
+		return false
+	var shape := BoxShape3D.new()
+	shape.size = BUILD[kind].size + Vector3(0.6, 0, 0.6)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.transform = Transform3D(Basis(), Vector3(p.x, shape.size.y * 0.5 + 0.1, p.z))
+	if not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty():
+		return false
+	for sq in squads:
+		for s in sq.m:
+			if absf(s.position.x - p.x) < shape.size.x * 0.5 and absf(s.position.z - p.z) < shape.size.z * 0.5:
+				return false
+	return true
+
+func build(side: int, kind: String, p: Vector3) -> bool:
+	if not can_place(side, kind, p):
+		return false
+	mp[side] -= BUILD[kind].cost
+	_make_struct(kind, side, p)
+	rebake = true
+	return true
+
+func on_structure_death(s) -> void:
+	structs.erase(s)
+	for c in s.spots:
+		if c.by != null and is_instance_valid(c.by):
+			c.by.cover_idx = -1
+		c.by = null
+		c.dead = true
+	booms.append({"p": s.position, "t": 0.0})
+	s.body.get_parent().remove_child(s.body)
+	s.body.queue_free()
+	s.queue_free()
+	rebake = true
+	if s.kind == "hq":
+		game_over = true
+		ui.end(s.side == 1)
+
 func _wall(x: float, z: float, along_x: bool, length: float) -> void:
 	var size := Vector3(length, 0.9, 0.5) if along_x else Vector3(0.5, 0.9, length)
 	_block(Vector3(x, 0.45, z), size, Color(0.66, 0.6, 0.42), true)
 
-func _block(pos: Vector3, size: Vector3, c: Color, cover: bool) -> void:
+func _block(pos: Vector3, size: Vector3, c: Color, cover: bool) -> StaticBody3D:
 	var sb := StaticBody3D.new()
 	sb.position = pos
 	var cs := CollisionShape3D.new()
@@ -185,7 +263,8 @@ func _block(pos: Vector3, size: Vector3, c: Color, cover: bool) -> void:
 			for sgn in [-1.0, 1.0]:
 				var nrm := Vector3(0, 0, sgn) if along_x else Vector3(sgn, 0, 0)
 				var off := Vector3(t, 0, 0) if along_x else Vector3(0, 0, t)
-				cover_spots.append({"pos": Vector3(pos.x, 0, pos.z) + off + nrm * th, "n": nrm, "by": null})
+				cover_spots.append({"pos": Vector3(pos.x, 0, pos.z) + off + nrm * th, "n": nrm, "by": null, "dead": false})
+	return sb
 
 func _make_point(p: Vector3) -> void:
 	var disc := MeshInstance3D.new()
@@ -313,6 +392,7 @@ func throw_nade(sq: Dictionary) -> bool:
 
 func _explode(p: Vector3, side: int) -> void:
 	booms.append({"p": p, "t": 0.0})
+	_blast_structs(p, side)
 	for other in squads.duplicate():
 		if other.side == side:
 			continue
@@ -324,6 +404,11 @@ func _explode(p: Vector3, side: int) -> void:
 				e.damage(120.0 * (1.0 - 0.6 * d / NADE_R) * (0.5 if other.retreat else 1.0))
 		if caught:
 			other.sup = minf(100.0, other.sup + 45.0)
+
+func _blast_structs(p: Vector3, side: int) -> void:
+	for b in structs.duplicate():
+		if b.side != side and p.distance_to(b.position) < NADE_R + b.size.x * 0.4:
+			b.damage(90.0)
 
 func _squad_states(delta: float) -> void:
 	for sq in squads:
@@ -354,6 +439,8 @@ func _squad_states(delta: float) -> void:
 			_explode(n.b, n.side)
 
 func request_squad(side: int, type := 0) -> bool:
+	if type > 0 and not has_barracks(side):
+		return false
 	var cost: float = TYPES[type].cost
 	if prod[side] >= 0.0 or mp[side] < cost or squad_count(side) >= MAX_SQUADS:
 		return false
@@ -378,7 +465,7 @@ func order_move(sq: Dictionary, dest: Vector3) -> void:
 	var cands := []
 	for i in cover_spots.size():
 		var c = cover_spots[i]
-		if c.by == null and c.pos.distance_to(dest) < 6.0:
+		if not c.dead and c.by == null and c.pos.distance_to(dest) < 6.0:
 			var sc: float = c.pos.distance_to(dest) + (8.0 if c.n.dot(edir) > 0.0 else 0.0)
 			cands.append([sc, i])
 	cands.sort_custom(func(a, b): return a[0] < b[0])
@@ -406,8 +493,9 @@ func order_move(sq: Dictionary, dest: Vector3) -> void:
 
 # ---------------------------------------------------------------- combat
 
-func los(a: Vector3, b: Vector3) -> bool:
+func los(a: Vector3, b: Vector3, skip: Array[RID] = []) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(a + Vector3(0, 1.4, 0), b + Vector3(0, 1.4, 0))
+	q.exclude = skip
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 func find_target(s):
@@ -421,8 +509,19 @@ func find_target(s):
 				cands.append([d, e])
 	cands.sort_custom(func(a, b): return a[0] < b[0])
 	for i in mini(3, cands.size()):
-		if los(s.position, cands[i][1].position):
+		var mine: Array[RID] = []
+		if s is StructScript:
+			mine.append(s.body.get_rid())
+		if los(s.position, cands[i][1].position, mine):
 			return cands[i][1]
+	# لا يوجد جنود: اضرب المباني
+	if s is StructScript:
+		return null
+	for b in structs:
+		if b.side != s.side and s.position.distance_to(b.position) < TYPES[s.sq.type].range:
+			var skip: Array[RID] = [b.body.get_rid()]
+			if los(s.position, b.position, skip):
+				return b
 	return null
 
 func shoot(a, t) -> void:
@@ -467,6 +566,11 @@ func _physics_process(delta: float) -> void:
 			if is_instance_valid(s) and not s.dead and s.is_moving():
 				moving = true
 		sq.idle = 0.0 if moving else sq.idle + delta
+	for s in structs:
+		s.tick(delta)
+	if rebake:
+		rebake = false
+		nav_region.bake_navigation_mesh(false)
 	_squad_states(delta)
 	_points(delta)
 	_economy(delta)
@@ -530,8 +634,9 @@ func _economy(delta: float) -> void:
 		ui.end(tickets[1] <= 0.0)
 
 func _ai(side: int) -> void:
-	if prod[side] < 0.0 and squad_count(side) < MAX_SQUADS:
-		var want := (next_id + side) % 3
+	var saving := not has_barracks(side) and squad_count(side) >= 2
+	if not saving and prod[side] < 0.0 and squad_count(side) < MAX_SQUADS:
+		var want := (next_id + side) % 3 if has_barracks(side) else 0
 		request_squad(side, want)
 	for sq in squads:
 		if sq.side != side or sq.retreat:
@@ -540,12 +645,22 @@ func _ai(side: int) -> void:
 			retreat(sq)
 		elif randf() < 0.35:
 			throw_nade(sq)
+	if not has_barracks(side) or randf() < 0.03:
+		var kind := "turret" if has_barracks(side) else "barracks"
+		if mp[side] >= BUILD[kind].cost:
+			var mid: Vector3 = hq[side] + (Vector3.ZERO - hq[side]).normalized() * 12.0
+			build(side, kind, mid + Vector3(randf_range(-10, 10), 0, randf_range(-10, 10)))
+	if squad_count(side) >= 4:
+		for sq in squads:
+			if sq.side == side and not sq.retreat and sq.id % 3 == 0 and sq.idle > 1.5:
+				sq.goal = -1
+				order_move(sq, hq[1 - side] + (Vector3.ZERO - hq[1 - side]).normalized() * 11.0)
 	var taken := {}
 	for sq in squads:
 		if sq.side == side and sq.goal >= 0:
 			taken[sq.goal] = taken.get(sq.goal, 0) + 1
 	for sq in squads:
-		if sq.side != side or sq.retreat or sq.idle < 1.5 or sq.m.is_empty():
+		if sq.side != side or sq.retreat or sq.idle < 1.5 or sq.m.is_empty() or (squad_count(side) >= 4 and sq.id % 3 == 0):
 			continue
 		var cur: int = sq.goal
 		if cur >= 0 and points[cur].owner != side:
@@ -715,6 +830,14 @@ func _tap(pos: Vector2) -> void:
 	if not ready_ok or game_over or ui.blocks(pos):
 		return
 	var cam: Camera3D = cam_rig.cam
+	if place_mode != "":
+		var ro := cam.project_ray_origin(pos)
+		var rn := cam.project_ray_normal(pos)
+		if rn.y < -0.01 and build(0, place_mode, ro + rn * (-ro.y / rn.y)):
+			place_mode = ""
+		else:
+			ui.note("ما يصير تبني هنا. اختار مكان فارغ قرب مقرك أو نقطة تملكها")
+		return
 	var best = null
 	var bd := 48.0
 	for sq in squads:

@@ -9,6 +9,7 @@ var bars := []
 var build_bs := []
 var nade_b: Button
 var back_b: Button
+var build_s := {}
 var prod_bar: ProgressBar
 var sq_box: HBoxContainer
 var msg: Label
@@ -113,6 +114,21 @@ func setup(g) -> void:
 	_place(prod_bar, Vector2(1, 1), Vector2(-392, -20), Vector2(376, 10))
 	root.add_child(prod_bar)
 
+	var row := 0
+	for key in game.BUILD:
+		var d: Dictionary = game.BUILD[key]
+		var sb := Button.new()
+		sb.text = "%s\n%d" % [d.name, d.cost]
+		sb.add_theme_font_size_override("font_size", 20)
+		_place(sb, Vector2(1, 0), Vector2(-146, 76 + row * 94), Vector2(130, 84))
+		sb.pressed.connect(func():
+			game.place_mode = "" if game.place_mode == key else key
+			if game.place_mode != "":
+				note("اضغط على الأرض لتبني: " + d.name))
+		root.add_child(sb)
+		build_s[key] = sb
+		row += 1
+
 	sq_box = HBoxContainer.new()
 	sq_box.add_theme_constant_override("separation", 10)
 	_place(sq_box, Vector2(0, 1), Vector2(16, -116), Vector2(800, 100))
@@ -139,6 +155,10 @@ func setup(g) -> void:
 	restart.visible = false
 	restart.pressed.connect(func(): get_tree().reload_current_scene())
 	root.add_child(restart)
+
+func note(t: String) -> void:
+	hint.text = t
+	hint_t = 4.0
 
 func refresh() -> void:
 	if sq_box == null:
@@ -177,7 +197,7 @@ func _update_btns() -> void:
 		b.modulate = Color(1.0, 0.92, 0.45) if sel else Color(1, 1, 1)
 
 func blocks(pos: Vector2) -> bool:
-	var list: Array = [nade_b, back_b, restart] + build_bs + sq_btns
+	var list: Array = [nade_b, back_b, restart] + build_bs + sq_btns + build_s.values()
 	for c in list:
 		if is_instance_valid(c) and c.is_visible_in_tree() and c.get_global_rect().has_point(pos):
 			return true
@@ -198,7 +218,10 @@ func _process(delta: float) -> void:
 	var busy: bool = game.prod[0] >= 0.0
 	prod_bar.value = (game.PROD_TIME - game.prod[0]) if busy else 0.0
 	for i in build_bs.size():
-		build_bs[i].disabled = busy or game.mp[0] < game.TYPES[i].cost or game.squad_count(0) >= game.MAX_SQUADS
+		build_bs[i].disabled = busy or (i > 0 and not game.has_barracks(0)) or game.mp[0] < game.TYPES[i].cost or game.squad_count(0) >= game.MAX_SQUADS
+	for key in build_s:
+		build_s[key].disabled = game.mp[0] < game.BUILD[key].cost
+		build_s[key].modulate = Color(1.0, 0.92, 0.45) if game.place_mode == key else Color(1, 1, 1)
 	var sel = game.selected
 	back_b.visible = sel != null
 	nade_b.visible = sel != null and game.TYPES[sel.type].nade
