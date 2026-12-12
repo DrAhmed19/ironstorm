@@ -75,7 +75,7 @@ static func ground_material(base: Color) -> StandardMaterial3D:
 ## نخيل مبعثر (رسمة وحدة للكل). blocked: دالة ترجع true إذا المكان مشغول.
 static func palms(parent: Node3D, count: int, blocked: Callable) -> void:
 	var trunk := Color(0.42, 0.32, 0.2)
-	var leaf := Color(0.28, 0.42, 0.18)
+	var leaf := Color(0.3, 0.36, 0.2)
 	var parts := [[Kit.cyl(0.16, 0.24, 6.0), Kit.at(Vector3(0, 3.0, 0)), trunk]]
 	for i in 7:
 		var a := TAU * i / 7.0

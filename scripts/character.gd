@@ -45,7 +45,7 @@ static func _load() -> void:
 		n.free()
 
 ## نسخة من الجندي بلون الجيش، وسلاح بإيده اليمنى. يرجّع [المجسم، مشغّل الحركات].
-static func make(team: Color, side: int, gun: Mesh) -> Array:
+static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 	var n: Node3D = _scene.instantiate()
 	var ap: AnimationPlayer = n.find_children("*", "AnimationPlayer", true, false)[0]
 	ap.add_animation_library("s", _lib)
@@ -54,7 +54,7 @@ static func make(team: Color, side: int, gun: Mesh) -> Array:
 			mi.set_surface_override_material(s, _tinted(mi.mesh.surface_get_material(s), team, side))
 	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
 	# بندقية حقيقية إذا موجودة، وإلا عصا بسيطة
-	var g: Node3D = Assets.rifle(side)
+	var g: Node3D = Assets.rifle(side, kind)
 	if g != null:
 		g.set_meta("grip", true)
 	else:
@@ -79,11 +79,36 @@ static func aim_gun(sk: Skeleton3D, g: Node3D, rh: int, lh: int) -> void:
 	g.transform = Transform3D(Basis.looking_at(d, Vector3.UP), at)
 
 
+## لون اللبس: نشيل ألوان Swat الزرگة ونخلي اللبس رمادي، وبعدين نصبغه:
+## الفرقة الذهبية أسود، والعدو خاكي. يشتغل على كل التلفونات لأنه بالرسم مو بتعديل الصورة.
+const UNIFORM := """
+shader_type spatial;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform vec3 tint = vec3(1.0);
+uniform float bright = 1.0;
+void fragment() {
+	vec3 c = texture(tex, UV).rgb;
+	float l = dot(c, vec3(0.299, 0.587, 0.114));
+	ALBEDO = vec3(l) * bright * tint;
+	ROUGHNESS = 0.85;
+}
+"""
+static var _shader: Shader
+
 static func _tinted(m: Material, team: Color, side: int) -> Material:
 	var key := "%d|%d" % [side, m.get_instance_id()]
 	if not _mats.has(key):
-		var d: StandardMaterial3D = m.duplicate()
-		# الجيش الأول بلونه الأصلي، الثاني مصبوغ حتى يتميز
-		d.albedo_color = Color(1, 1, 1) if side == 0 else Color(1.0, 0.62, 0.52).lerp(team, 0.25)
-		_mats[key] = d
+		var base := m as BaseMaterial3D
+		if base == null or base.albedo_texture == null:
+			_mats[key] = m
+			return m
+		if _shader == null:
+			_shader = Shader.new()
+			_shader.code = UNIFORM
+		var sm := ShaderMaterial.new()
+		sm.shader = _shader
+		sm.set_shader_parameter("tex", base.albedo_texture)
+		sm.set_shader_parameter("tint", Vector3(1.0, 1.0, 1.0) if side == 0 else Vector3(0.95, 0.8, 0.58))
+		sm.set_shader_parameter("bright", 0.42 if side == 0 else 1.05)
+		_mats[key] = sm
 	return _mats[key]

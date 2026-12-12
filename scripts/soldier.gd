@@ -51,7 +51,7 @@ func setup(g, s) -> void:
 	if vehicle:
 		_build_vehicle(g, c)
 	elif Char.available():
-		var r: Array = Char.make(c, side, Kit.box(Vector3(0.07, 0.07, 0.75)))
+		var r: Array = Char.make(c, side, Kit.box(Vector3(0.07, 0.07, 0.75)), s.def.id if s.def.id in ["mg", "rpg"] else "rifle")
 		add_child(r[0])
 		anim = r[1]
 		rig = r.slice(2)
@@ -157,10 +157,25 @@ func _real_tank() -> void:
 func _real_jeep(g, c: Color) -> void:
 	var m := Assets.model(Assets.JEEP, side)
 	m.scale = Vector3.ONE * 1.3
+	# واجهة الموديل على -Z، نلفه حتى يمشي لگدام
+	m.rotation.y = PI
 	add_child(m)
 	turret = Node3D.new()
-	turret.position = Vector3(0, 2.15, -0.2)
+	turret.position = Vector3(0, 2.15, 0.2)
 	add_child(turret)
+	var real_mg := MeshInstance3D.new()
+	real_mg.mesh = Kit.m2()
+	if true:
+		# رشاش حقيقي على عمود مثبت
+		var post := MeshInstance3D.new()
+		post.mesh = Kit.merge("jeep_post", [[Kit.cyl(0.05, 0.07, 0.6), Kit.at(Vector3(0, -0.3, 0)), Color(0.12, 0.12, 0.1)],
+			[Kit.box(Vector3(0.22, 0.2, 0.3)), Kit.at(Vector3(0.18, 0.0, -0.05)), Color(0.25, 0.27, 0.18)]])
+		turret.add_child(post)
+		real_mg.position = Vector3(0, 0.08, 0.0)
+		real_mg.rotation.y = PI
+		turret.add_child(real_mg)
+		tip_z = 1.42
+		return
 	var tm := MeshInstance3D.new()
 	tm.mesh = Kit.merge("jeep_mg", [[Kit.box(Vector3(0.35, 0.3, 0.5)), Kit.at(Vector3.ZERO), Color(0.15, 0.15, 0.13)],
 		[Kit.box(Vector3(0.1, 0.1, 1.1)), Kit.at(Vector3(0, 0.05, 0.6)), Color(0.06, 0.06, 0.06)],

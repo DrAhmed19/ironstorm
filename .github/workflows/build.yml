@@ -27,8 +27,10 @@ jobs:
               "/_packs/quaternius_guns/Ultimate Gun Pack - July 2019/FBX/AssaultRifle_1.fbx" \
               "/_packs/quaternius_guns/Ultimate Gun Pack - July 2019/FBX/AssaultRifle2_1.fbx" \
               /_packs/textures/Ground054/Ground054_1K-JPG_Color.jpg /_packs/textures/Ground054/Ground054_1K-JPG_NormalGL.jpg \
-              /_packs/sky/qwantani_noon_puresky.hdr "/_packs/sounds/25-cc0-bang-firework-sfx/"
-            mkdir -p private/mixamo private/packs/{tank,jeep,guns,tex,sky,snd}
+              /_packs/sky/qwantani_noon_puresky.hdr "/_packs/sounds/25-cc0-bang-firework-sfx/" \
+              /_packs/weapons/machine-gun/MachineGun/MachineGun.fbx
+            mkdir -p private/mixamo private/packs/{tank,jeep,guns,tex,sky,snd,weapons}
+            cp $K/weapons/machine-gun/MachineGun/MachineGun.fbx private/packs/weapons/
             cp -r /tmp/lib/ironstorm/* private/mixamo/
             cp $K/quaternius_animatedtanks/FBX/Tank2.fbx private/packs/tank/
             cp "$K/vehicles/lowpoly-soviet-jeep/GAZ 67.fbx" private/packs/jeep/gaz67.fbx

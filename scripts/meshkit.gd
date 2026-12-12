@@ -64,3 +64,37 @@ static func cyl(r0: float, r1: float, h: float) -> CylinderMesh:
 
 static func at(p: Vector3, rot := Vector3.ZERO) -> Transform3D:
 	return Transform3D(Basis.from_euler(rot), p)
+
+## آر بي جي-7: أنبوب، واقي خشب، رأس مخروطي، ومقبضين. الفوهة على -Z والأصل عند اليد.
+static func rpg7() -> ArrayMesh:
+	var tube := Color(0.2, 0.22, 0.17)
+	var wood := Color(0.42, 0.27, 0.15)
+	var head := Color(0.28, 0.3, 0.2)
+	var dn := Vector3(-PI * 0.5, 0, 0)
+	return merge("rpg7", [] if has("rpg7") else [
+		[cyl(0.035, 0.035, 1.0), at(Vector3(0, 0, 0.05), dn), tube],
+		[cyl(0.05, 0.05, 0.26), at(Vector3(0, 0, 0.0), dn), wood],
+		[cyl(0.045, 0.06, 0.08), at(Vector3(0, 0, 0.58), dn), tube],
+		[cyl(0.075, 0.045, 0.16), at(Vector3(0, 0, -0.52), dn), head],
+		[cyl(0.02, 0.075, 0.26), at(Vector3(0, 0, -0.73), dn), head],
+		[box(Vector3(0.03, 0.12, 0.04)), at(Vector3(0, -0.08, 0.12)), Color(0.1, 0.1, 0.1)],
+		[box(Vector3(0.03, 0.1, 0.04)), at(Vector3(0, -0.07, -0.12)), Color(0.1, 0.1, 0.1)],
+		[box(Vector3(0.02, 0.05, 0.08)), at(Vector3(-0.05, 0.05, -0.05)), Color(0.1, 0.1, 0.1)],
+	])
+
+## رشاش ثقيل (M2 براوننغ): جسم، جاكيت السبطانة، سبطانة طويلة، مقبضين خلف، وصندوق عتاد. الفوهة على -Z.
+static func m2() -> ArrayMesh:
+	var metal := Color(0.13, 0.13, 0.12)
+	var olive := Color(0.26, 0.28, 0.18)
+	var dn := Vector3(-PI * 0.5, 0, 0)
+	return merge("m2", [] if has("m2") else [
+		[box(Vector3(0.2, 0.22, 0.55)), at(Vector3(0, 0, 0.1)), metal],
+		[box(Vector3(0.16, 0.05, 0.4)), at(Vector3(0, 0.13, 0.08)), metal],
+		[cyl(0.05, 0.05, 0.26), at(Vector3(0, 0, -0.3), dn), metal],
+		[cyl(0.022, 0.022, 1.0), at(Vector3(0, 0, -0.9), dn), metal],
+		[cyl(0.032, 0.032, 0.08), at(Vector3(0, 0, -1.38), dn), metal],
+		[box(Vector3(0.035, 0.13, 0.09)), at(Vector3(0.07, -0.02, 0.43)), metal],
+		[box(Vector3(0.035, 0.13, 0.09)), at(Vector3(-0.07, -0.02, 0.43)), metal],
+		[box(Vector3(0.13, 0.2, 0.3)), at(Vector3(-0.18, -0.04, 0.1)), olive],
+		[box(Vector3(0.02, 0.08, 0.04)), at(Vector3(0, 0.15, -0.12)), metal],
+	])
