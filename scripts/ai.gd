@@ -35,11 +35,16 @@ func _economy() -> void:
 		_place("turret", spots.pick_random(), 6.0)
 	var type := 0
 	if g.has_struct(side, "barracks"):
-		var have := [0, 0, 0]
+		var have := [0, 0, 0, 0]
 		for sq in g.squads:
 			if sq.side == side:
 				have[sq.type] += 1
-		type = 1 if have[1] == 0 else (2 if have[2] < have[0] else 0)
+		if have[1] == 0:
+			type = 1
+		elif have[3] == 0 and g.mun[side] >= D.SQUADS[3].mun + 20:
+			type = 3
+		else:
+			type = 2 if have[2] < have[0] else 0
 	g.request_squad(side, type)
 
 func _place(kind: String, around: Vector3, r: float) -> void:

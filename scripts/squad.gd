@@ -53,7 +53,7 @@ func health() -> float:
 	return h / (def.hp * def.men)
 
 func add_sup(v: float) -> void:
-	if not retreating:
+	if not retreating and not def.vehicle:
 		sup = minf(100.0, sup + v)
 
 func state_text() -> String:
@@ -96,6 +96,8 @@ func _move(dest: Vector3, show: bool) -> void:
 	var enemy_dir: Vector3 = (game.hq_pos[1 - side] - dest).normalized()
 	var cands := []
 	for c in game.cover_spots:
+		if def.vehicle:
+			break
 		if c.dead or c.by != null:
 			continue
 		var d: float = c.pos.distance_to(dest)
@@ -133,7 +135,7 @@ func _move(dest: Vector3, show: bool) -> void:
 func garrison(h) -> bool:
 	if house == h:
 		return true
-	if h.sq != null:
+	if def.vehicle or h.sq != null:
 		return false
 	_move(h.door, false)
 	retreating = false

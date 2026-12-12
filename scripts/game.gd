@@ -288,7 +288,7 @@ func add_soldier(sq, p: Vector3):
 
 func can_request(side: int, type: int) -> bool:
 	var d: Dictionary = D.SQUADS[type]
-	if prod[side] >= 0.0 or mp[side] < d.cost or squad_count(side) >= D.MAX_SQUADS:
+	if prod[side] >= 0.0 or mp[side] < d.cost or mun[side] < d.mun or squad_count(side) >= D.MAX_SQUADS:
 		return false
 	return d.needs == "" or has_struct(side, d.needs)
 
@@ -296,6 +296,7 @@ func request_squad(side: int, type: int) -> bool:
 	if not can_request(side, type):
 		return false
 	mp[side] -= D.SQUADS[type].cost
+	mun[side] -= D.SQUADS[type].mun
 	prod[side] = D.PROD_TIME
 	prod_type[side] = type
 	return true
@@ -417,7 +418,7 @@ func explode(p: Vector3, side: int) -> void:
 			var d: float = e.position.distance_to(p)
 			if d < r:
 				hit = true
-				e.damage(D.NADE.dmg * (1.0 - 0.6 * d / r) * (1.3 if e.house != null else 1.0))
+				e.damage(D.NADE.dmg * (1.0 - 0.6 * d / r) * (1.3 if e.house != null else 1.0), true)
 		if hit:
 			sq.add_sup(50.0)
 	for b in structs.duplicate():
@@ -466,7 +467,8 @@ func _points(delta: float) -> void:
 	for p in points:
 		var c := [0, 0]
 		for sq in squads:
-			if sq.retreating:
+			# الآليات ما تحتل نقاط
+			if sq.retreating or sq.def.vehicle:
 				continue
 			for s in sq.members:
 				if s.position.distance_to(p.pos) < D.CAP_R:

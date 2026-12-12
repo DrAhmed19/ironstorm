@@ -102,6 +102,8 @@ func _tap(pos: Vector2) -> void:
 		elif game.selected != null:
 			if game.selected.garrison(h):
 				game.fx.ping(h.door)
+			elif game.selected.def.vehicle:
+				game.ui.note("الآليات ما تدخل البنايات")
 			else:
 				game.ui.note("البناية مشغولة")
 		return

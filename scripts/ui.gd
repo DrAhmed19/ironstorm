@@ -135,7 +135,7 @@ func setup(g) -> void:
 	for i in n:
 		var d: Dictionary = D.SQUADS[i]
 		var b := _btn("", Vector2(120, 108), _produce.bind(i))
-		b.add_theme_font_size_override("font_size", 20)
+		b.add_theme_font_size_override("font_size", 18)
 		_at(b, Vector2(1, 1), Vector2(-136 - (n - 1 - i) * 128, -134), Vector2(120, 108))
 		prod_btns.append(b)
 	prod_bar = _bar(Color(1, 0.85, 0.3))
@@ -219,6 +219,8 @@ func _produce(i: int) -> void:
 		var d: Dictionary = D.SQUADS[i]
 		if d.needs != "" and not game.has_struct(0, d.needs):
 			note("ابنِ ثكنة أول حتى تطلّع " + d.name)
+		elif game.mun[0] < d.mun:
+			note("الذخيرة ما تكفي لـ" + d.name)
 		elif game.squad_count(0) >= D.MAX_SQUADS:
 			note("وصلت الحد: %d فرق" % D.MAX_SQUADS)
 
@@ -274,7 +276,8 @@ func refresh() -> void:
 func _update_cards() -> void:
 	for b in cards:
 		var sq = b.get_meta("sq")
-		b.text = "%s %d\n%s\n%s" % [sq.def.name, b.get_meta("n"), "●".repeat(sq.members.size()), sq.state_text()]
+		var body: String = "آلية" if sq.def.vehicle else "●".repeat(sq.members.size())
+		b.text = "%s %d\n%s\n%s" % [sq.def.name, b.get_meta("n"), body, sq.state_text()]
 		b.get_meta("hb").value = sq.health()
 		b.modulate = Color(1.0, 0.92, 0.45) if game.selected == sq else Color(1, 1, 1)
 
@@ -323,7 +326,8 @@ func _process(delta: float) -> void:
 	for i in prod_btns.size():
 		var d: Dictionary = D.SQUADS[i]
 		var locked: bool = d.needs != "" and not game.has_struct(0, d.needs)
-		prod_btns[i].text = "%s\n%s" % [d.name, "يحتاج ثكنة" if locked else str(d.cost)]
+		var cost: String = str(d.cost) + (" + %d ذخ" % d.mun if d.mun > 0 else "")
+		prod_btns[i].text = "%s\n%s" % [d.name, "يحتاج ثكنة" if locked else cost]
 		prod_btns[i].disabled = not game.can_request(0, i)
 	for key in build_btns:
 		var d: Dictionary = D.BUILD[key]
