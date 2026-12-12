@@ -2,6 +2,7 @@ extends Node3D
 ## جندي: يمشي بالمسار، يلتجئ للغطاء، ويرمي على أقرب عدو يشوفه.
 
 const D := preload("res://scripts/defs.gd")
+const Kit := preload("res://scripts/meshkit.gd")
 
 var game
 var sq
@@ -45,6 +46,7 @@ func setup(g, s) -> void:
 	rm.bottom_radius = rm.top_radius
 	rm.height = 0.02
 	ring = _mesh(rm, Vector3(0, 0.04, 0), g.smat(Color(1.0, 0.9, 0.2), true))
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ring.visible = false
 	var mb := BoxMesh.new()
 	mb.size = Vector3(0.3, 0.1, 0.3)
@@ -68,85 +70,68 @@ func _build_vehicle(g, c: Color) -> void:
 	if sq.def.id == "tank":
 		_build_tank(g, c)
 		return
-	var body := BoxMesh.new()
-	body.size = Vector3(2.2, 1.0, 4.2)
-	_mesh(body, Vector3(0, 0.95, 0), g.smat(c.darkened(0.25)))
-	var cab := BoxMesh.new()
-	cab.size = Vector3(2.0, 0.7, 2.2)
-	_mesh(cab, Vector3(0, 1.8, -0.3), g.smat(c.darkened(0.1)))
-	var wheel := CylinderMesh.new()
-	wheel.top_radius = 0.45
-	wheel.bottom_radius = 0.45
-	wheel.height = 0.35
-	for x in [-1.15, 1.15]:
-		for z in [-1.4, 1.4]:
-			var w := _mesh(wheel, Vector3(x, 0.45, z), g.smat(Color(0.1, 0.1, 0.1)))
-			w.rotation.z = PI * 0.5
+	var key := "humvee|%d" % side
+	var black := Color(0.1, 0.1, 0.1)
+	var parts := []
+	if not Kit.has(key + "|hull"):
+		parts = [[Kit.box(Vector3(2.2, 1.0, 4.2)), Kit.at(Vector3(0, 0.95, 0)), c.darkened(0.25)],
+			[Kit.box(Vector3(2.0, 0.7, 2.2)), Kit.at(Vector3(0, 1.8, -0.3)), c.darkened(0.1)]]
+		for x in [-1.15, 1.15]:
+			for z in [-1.4, 1.4]:
+				parts.append([Kit.cyl(0.45, 0.45, 0.35), Kit.at(Vector3(x, 0.45, z), Vector3(0, 0, PI * 0.5)), black])
+	_mesh(Kit.merge(key + "|hull", parts), Vector3.ZERO, null)
 	turret = Node3D.new()
 	turret.position = Vector3(0, 2.3, -0.3)
 	add_child(turret)
-	var tb := MeshInstance3D.new()
-	var tbm := BoxMesh.new()
-	tbm.size = Vector3(0.7, 0.35, 0.7)
-	tb.mesh = tbm
-	tb.material_override = g.smat(c.darkened(0.4))
-	turret.add_child(tb)
-	var barrel := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.14, 0.14, 1.3)
-	barrel.mesh = bm
-	barrel.position = Vector3(0, 0.1, 0.65)
-	barrel.material_override = g.smat(Color(0.08, 0.08, 0.08))
-	turret.add_child(barrel)
+	var tm := MeshInstance3D.new()
+	tm.mesh = Kit.merge(key + "|turret", [[Kit.box(Vector3(0.7, 0.35, 0.7)), Kit.at(Vector3.ZERO), c.darkened(0.4)],
+		[Kit.box(Vector3(0.14, 0.14, 1.3)), Kit.at(Vector3(0, 0.1, 0.65)), black]])
+	turret.add_child(tm)
 
 ## دبابة: جنازير، جسم واطي، وبرج كبير بمدفع طويل.
 func _build_tank(g, c: Color) -> void:
-	var hull := BoxMesh.new()
-	hull.size = Vector3(2.8, 1.0, 4.8)
-	_mesh(hull, Vector3(0, 0.9, 0), g.smat(c.darkened(0.3)))
-	var track := BoxMesh.new()
-	track.size = Vector3(0.6, 0.8, 5.0)
-	for x in [-1.55, 1.55]:
-		_mesh(track, Vector3(x, 0.45, 0), g.smat(Color(0.12, 0.12, 0.12)))
+	var key := "tank|%d" % side
+	var black := Color(0.12, 0.12, 0.12)
+	_mesh(Kit.merge(key + "|hull", [[Kit.box(Vector3(2.8, 1.0, 4.8)), Kit.at(Vector3(0, 0.9, 0)), c.darkened(0.3)],
+		[Kit.box(Vector3(0.6, 0.8, 5.0)), Kit.at(Vector3(-1.55, 0.45, 0)), black],
+		[Kit.box(Vector3(0.6, 0.8, 5.0)), Kit.at(Vector3(1.55, 0.45, 0)), black]]), Vector3.ZERO, null)
 	tip_z = 3.0
 	turret = Node3D.new()
 	turret.position = Vector3(0, 1.75, -0.2)
 	add_child(turret)
-	var tb := MeshInstance3D.new()
-	var tbm := BoxMesh.new()
-	tbm.size = Vector3(1.9, 0.75, 2.2)
-	tb.mesh = tbm
-	tb.material_override = g.smat(c.darkened(0.15))
-	turret.add_child(tb)
-	var barrel := MeshInstance3D.new()
-	var bm := CylinderMesh.new()
-	bm.top_radius = 0.11
-	bm.bottom_radius = 0.13
-	bm.height = 2.2
-	barrel.mesh = bm
-	barrel.rotation.x = PI * 0.5
-	barrel.position = Vector3(0, 0.1, 1.95)
-	barrel.material_override = g.smat(Color(0.1, 0.1, 0.1))
-	turret.add_child(barrel)
+	var tm := MeshInstance3D.new()
+	tm.mesh = Kit.merge(key + "|turret", [[Kit.box(Vector3(1.9, 0.75, 2.2)), Kit.at(Vector3.ZERO), c.darkened(0.15)],
+		[Kit.cyl(0.11, 0.13, 2.2), Kit.at(Vector3(0, 0.1, 1.95), Vector3(PI * 0.5, 0, 0)), black]])
+	turret.add_child(tm)
 
+## جندي: جسم وراس وسلاح بمجسم واحد.
 func _build_man(g, c: Color, s) -> void:
-	var cap := CapsuleMesh.new()
-	cap.radius = 0.3
-	cap.height = 1.7
-	_mesh(cap, Vector3(0, 0.85, 0), g.smat(c))
-	var head := SphereMesh.new()
-	head.radius = 0.2
-	head.height = 0.32
-	_mesh(head, Vector3(0, 1.62, 0), g.smat(c.darkened(0.45)))
-	var gun := BoxMesh.new()
-	gun.size = Vector3(0.13, 0.13, 1.1) if s.def.id == "mg" else Vector3(0.08, 0.08, 0.8)
-	_mesh(gun, Vector3(0.18, 1.15, 0.4), g.smat(Color(0.08, 0.08, 0.08)))
+	var key := "man|%s|%d" % [s.def.id, side]
+	var parts := []
+	if not Kit.has(key):
+		var cap := CapsuleMesh.new()
+		cap.radius = 0.3
+		cap.height = 1.7
+		cap.radial_segments = 10
+		cap.rings = 4
+		var head := SphereMesh.new()
+		head.radius = 0.2
+		head.height = 0.32
+		head.radial_segments = 10
+		head.rings = 5
+		var gun := Kit.box(Vector3(0.13, 0.13, 1.1) if s.def.id == "mg" else Vector3(0.08, 0.08, 0.8))
+		parts = [[cap, Kit.at(Vector3(0, 0.85, 0)), c], [head, Kit.at(Vector3(0, 1.62, 0)), c.darkened(0.45)],
+			[gun, Kit.at(Vector3(0.18, 1.15, 0.4)), Color(0.08, 0.08, 0.08)]]
+		if s.def.id == "rpg":
+			parts.append([Kit.cyl(0.08, 0.08, 1.0), Kit.at(Vector3(-0.15, 1.5, -0.1), Vector3(PI * 0.5, 0, 0)), Color(0.3, 0.35, 0.2)])
+	_mesh(Kit.merge(key, parts), Vector3.ZERO, null)
 
 func _mesh(m: Mesh, p: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = m
 	mi.position = p
-	mi.material_override = mat
+	if mat != null:
+		mi.material_override = mat
 	add_child(mi)
 	return mi
 
@@ -311,9 +296,8 @@ func _die() -> void:
 	game.on_death(self)
 	if vehicle:
 		game.fx.boom(position)
-		for ch in get_children():
-			if ch is MeshInstance3D:
-				ch.material_override = game.smat(Color(0.12, 0.11, 0.1))
+		for ch in find_children("*", "MeshInstance3D", true, false):
+			ch.material_override = game.smat(Color(0.12, 0.11, 0.1))
 		var tv := create_tween()
 		tv.tween_interval(8.0)
 		tv.tween_callback(queue_free)

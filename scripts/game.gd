@@ -112,7 +112,7 @@ func _env() -> void:
 	sun.rotation_degrees = Vector3(-55, -30, 0)
 	sun.light_energy = 1.2
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 120.0
+	sun.directional_shadow_max_distance = 80.0
 	add_child(sun)
 
 ## صندوق صلب يدخل بخريطة الحركة. cover = "heavy" أو "light" يضيف أماكن غطاء على جانبيه.
