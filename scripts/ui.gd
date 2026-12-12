@@ -134,13 +134,13 @@ func setup(g) -> void:
 	var n := D.SQUADS.size()
 	for i in n:
 		var d: Dictionary = D.SQUADS[i]
-		var b := _btn("", Vector2(120, 108), _produce.bind(i))
-		b.add_theme_font_size_override("font_size", 18)
-		_at(b, Vector2(1, 1), Vector2(-136 - (n - 1 - i) * 128, -134), Vector2(120, 108))
+		var b := _btn("", Vector2(104, 108), _produce.bind(i))
+		b.add_theme_font_size_override("font_size", 17)
+		_at(b, Vector2(1, 1), Vector2(-120 - (n - 1 - i) * 110, -134), Vector2(104, 108))
 		prod_btns.append(b)
 	prod_bar = _bar(Color(1, 0.85, 0.3))
 	prod_bar.max_value = D.PROD_TIME
-	_at(prod_bar, Vector2(1, 1), Vector2(-136 - (n - 1) * 128, -20), Vector2(n * 128 - 8, 10))
+	_at(prod_bar, Vector2(1, 1), Vector2(-120 - (n - 1) * 110, -20), Vector2(n * 110 - 6, 10))
 
 	nade_b = _btn("", Vector2(120, 84), _nade)
 	nade_b.add_theme_font_size_override("font_size", 19)
@@ -154,7 +154,7 @@ func setup(g) -> void:
 	cards_box = HBoxContainer.new()
 	cards_box.add_theme_constant_override("separation", 8)
 	cards_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_at(cards_box, Vector2(0, 1), Vector2(16, -120), Vector2(760, 104))
+	_at(cards_box, Vector2(0, 1), Vector2(16, -120), Vector2(680, 104))
 
 	place_l = Label.new()
 	place_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -256,8 +256,8 @@ func refresh() -> void:
 		if sq.side != 0:
 			continue
 		n += 1
-		var b := _btn("", Vector2(118, 104), _on_card.bind(sq))
-		b.add_theme_font_size_override("font_size", 17)
+		var b := _btn("", Vector2(104, 104), _on_card.bind(sq))
+		b.add_theme_font_size_override("font_size", 16)
 		b.set_meta("sq", sq)
 		b.set_meta("n", n)
 		var hb := _bar(Color(0.35, 0.85, 0.4))

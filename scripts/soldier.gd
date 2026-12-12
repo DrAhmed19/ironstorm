@@ -15,6 +15,7 @@ var cover = null
 var house = null
 var spotted := true
 var fire_cd := 0.0
+var rocket_cd := 0.0
 var scan_cd := 0.0
 var still_t := 0.0
 var target = null
@@ -117,6 +118,10 @@ func _mesh(m: Mesh, p: Vector3, mat: Material) -> MeshInstance3D:
 
 func weapon() -> Dictionary:
 	return sq.def
+
+## سلاح ضد الدروع (آر بي جي)، أو null
+func at_weapon():
+	return sq.def.get("at")
 
 func reach() -> float:
 	return sq.def.reach + (3.0 if house != null else 0.0)
@@ -221,7 +226,14 @@ func tick(delta: float) -> void:
 		fire_cd -= delta
 		# الرشاش يحتاج ينصب قبل ما يرمي
 		var can := still_t >= 1.5 if sq.def.id == "mg" else true
-		if can and fire_cd <= 0.0:
+		var at = sq.def.get("at")
+		rocket_cd -= delta
+		if at != null and game.armored(target):
+			# الصاروخ يحتاج يوگف حتى يرمي
+			if rocket_cd <= 0.0 and not is_moving():
+				rocket_cd = randf_range(at.cd.x, at.cd.y) * (1.5 if sq.pinned() else 1.0)
+				game.fire_rocket(self, target, at)
+		elif can and fire_cd <= 0.0:
 			var cd: Vector2 = sq.def.cd
 			fire_cd = randf_range(cd.x, cd.y) * (1.6 if sq.pinned() else 1.0)
 			game.shoot(self, target)

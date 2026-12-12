@@ -63,6 +63,9 @@ func make_visuals() -> void:
 func radius() -> float:
 	return maxf(size.x, size.z) * 0.5
 
+func at_weapon():
+	return null
+
 func reach() -> float:
 	return D.TURRET_W.reach
 

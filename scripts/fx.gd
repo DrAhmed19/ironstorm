@@ -9,6 +9,7 @@ var tracers: Array = []
 var marks: Array = []
 var booms: Array = []
 var nades: Array = []
+var rockets: Array = []
 
 func setup(g) -> void:
 	game = g
@@ -32,8 +33,21 @@ func mark(p: Vector3, kind: String) -> void:
 func ping(p: Vector3) -> void:
 	marks.append({"p": p, "t": 0.0, "c": Color(1, 1, 1), "big": true})
 
-func boom(p: Vector3) -> void:
-	booms.append({"p": p, "t": 0.0})
+func boom(p: Vector3, r := 4.5) -> void:
+	booms.append({"p": p, "t": 0.0, "r": r})
+
+## صاروخ آر بي جي: يطير خط مستقيم، ولما يوصل ينادي cb.
+func rocket(a: Vector3, b: Vector3, cb: Callable) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.14, 0.14, 0.6)
+	mi.mesh = bm
+	mi.material_override = game.smat(Color(1.0, 0.55, 0.15), true)
+	game.add_child(mi)
+	mi.position = a
+	if a.distance_to(b) > 0.1:
+		mi.look_at_from_position(a, b, Vector3.UP)
+	rockets.append({"a": a, "b": b, "t": 0.0, "dur": maxf(0.15, a.distance_to(b) / 45.0), "mi": mi, "cb": cb})
 
 func grenade(a: Vector3, b: Vector3, side: int) -> void:
 	var mi := MeshInstance3D.new()
@@ -55,6 +69,14 @@ func _process(delta: float) -> void:
 			nades.erase(n)
 			n.mi.queue_free()
 			game.explode(n.b, n.side)
+	for rk in rockets.duplicate():
+		rk.t += delta / rk.dur
+		rk.mi.position = rk.a.lerp(rk.b, minf(rk.t, 1.0))
+		tracers.append({"a": rk.a.lerp(rk.b, maxf(0.0, rk.t - 0.25)), "b": rk.mi.position, "t": 0.6})
+		if rk.t >= 1.0:
+			rockets.erase(rk)
+			rk.mi.queue_free()
+			rk.cb.call()
 	im.clear_surfaces()
 	if game.cam_rig == null:
 		return
@@ -85,7 +107,7 @@ func _process(delta: float) -> void:
 		if bm.t > 1.0:
 			booms.erase(bm)
 			continue
-		var br: float = 4.5 * sqrt(bm.t)
+		var br: float = bm.r * sqrt(bm.t)
 		var bc := Color(1.0, 0.6 - 0.35 * bm.t, 0.1, 0.85 * (1.0 - bm.t))
 		var o: Vector3 = bm.p + Vector3(0, 0.15, 0)
 		var top: Vector3 = o + Vector3(0, 2.2 * (1.0 - bm.t), 0)

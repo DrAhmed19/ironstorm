@@ -365,7 +365,32 @@ func los(a: Vector3, b: Vector3, skip: Array[RID]) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 ## أقرب جندي عدو بالمدى ونشوفه، وإذا ماكو جنود فأقرب مبنى.
+func armored(t) -> bool:
+	return t is StructScript or t.vehicle
+
 func find_target(sh):
+	var mine0: Array[RID] = sh.own_rids()
+	var at = sh.at_weapon()
+	if at != null:
+		# الآر بي جي يدوّر على الآليات والمباني أول
+		var arm := []
+		for sq in squads:
+			if sq.side != sh.side and sq.def.vehicle:
+				for e in sq.members:
+					var d: float = sh.position.distance_to(e.position)
+					if d < at.reach:
+						arm.append([d, e])
+		for b in structs:
+			if b.side != sh.side and b.kind != "sandbag":
+				var d: float = sh.position.distance_to(b.position) - b.radius()
+				if d < at.reach:
+					arm.append([d, b])
+		arm.sort_custom(func(a, b): return a[0] < b[0])
+		for i in mini(3, arm.size()):
+			var sk: Array[RID] = mine0.duplicate()
+			sk.append_array(arm[i][1].own_rids())
+			if los(sh.position, arm[i][1].position, sk):
+				return arm[i][1]
 	var r: float = sh.reach()
 	var cands := []
 	for sq in squads:
@@ -406,6 +431,26 @@ func shoot(a, t) -> void:
 	a.flash()
 	if hit:
 		t.damage(w.dmg)
+
+func fire_rocket(a, t, at: Dictionary) -> void:
+	var d: float = a.position.distance_to(t.position)
+	var hit := randf() < clampf((at.acc - d / 90.0) * a.acc_mult(), 0.1, 0.95)
+	var to: Vector3 = t.aim_point()
+	if not hit:
+		to = t.position + Vector3(randf_range(-2.5, 2.5), 0.2, randf_range(-2.5, 2.5))
+	a.flash()
+	fx.rocket(a.muzzle(), to, _rocket_hit.bind(t, to, hit, at.dmg, a.side))
+
+func _rocket_hit(t, p: Vector3, hit: bool, dmg: float, side: int) -> void:
+	fx.boom(p, 2.2)
+	if hit and is_instance_valid(t) and not t.dead:
+		t.damage(dmg, true)
+	for sq in squads.duplicate():
+		if sq.side == side or sq.def.vehicle:
+			continue
+		for e in sq.members.duplicate():
+			if e != t and e.position.distance_to(p) < 2.0:
+				e.damage(45.0, true)
 
 func explode(p: Vector3, side: int) -> void:
 	fx.boom(p)
