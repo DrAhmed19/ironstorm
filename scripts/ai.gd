@@ -6,18 +6,37 @@ const D := preload("res://scripts/defs.gd")
 var game
 var side := 1
 var t := 2.0
+## بالمهمات: العدو ما يبني ولا يطلّع، بس يدافع عن مواقعه
+var passive := false
 
-func _init(g, s: int) -> void:
+func _init(g, s: int, p := false) -> void:
 	game = g
 	side = s
+	passive = p
 
 func tick(delta: float) -> void:
 	t -= delta
 	if t > 0.0:
 		return
 	t = D.DIFF[D.difficulty].think if side == 1 else 1.0
+	if passive:
+		_defend()
+		return
 	_economy()
 	_command()
+
+func _defend() -> void:
+	for sq in game.squads:
+		if sq.side != side or not sq.alive() or sq.goal == -3:
+			continue
+		if randf() < 0.5:
+			sq.throw_nade()
+		if sq.house != null or sq.idle < 2.0:
+			continue
+		var threat := _threatened(sq.center())
+		if threat >= 0 and sq.goal != threat:
+			sq.goal = threat
+			sq.move_to(game.points[threat].pos + Vector3(randf_range(-3, 3), 0, randf_range(-3, 3)))
 
 func _economy() -> void:
 	var g = game
@@ -87,7 +106,8 @@ func _command() -> void:
 		if sq.goal >= 0:
 			taken[sq.goal] = taken.get(sq.goal, 0) + 1
 	for sq in mine:
-		if sq.retreating or not sq.alive():
+		# goal = -3: فرقة تتحكم بيها المهمة
+		if sq.retreating or not sq.alive() or sq.goal == -3:
 			continue
 		var broken: bool = sq.members.size() <= 1 and sq.def.men > 2
 		if broken or sq.health() < 0.25 or (sq.pinned() and sq.health() < 0.5):

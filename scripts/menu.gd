@@ -6,6 +6,7 @@ const UIScript := preload("res://scripts/ui.gd")
 const UpdaterScript := preload("res://scripts/updater.gd")
 
 var diff_row: HBoxContainer
+var pending := "skirmish"
 
 func _ready() -> void:
 	if "--demo" in OS.get_cmdline_user_args():
@@ -37,7 +38,7 @@ func _ready() -> void:
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(sub)
 	v.add_child(_gap(18))
-	v.add_child(_btn("معركة سريعة", func(): diff_row.visible = not diff_row.visible))
+	v.add_child(_btn("معركة سريعة", _choose.bind("skirmish")))
 	diff_row = HBoxContainer.new()
 	diff_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	diff_row.add_theme_constant_override("separation", 10)
@@ -49,9 +50,7 @@ func _ready() -> void:
 		b.pressed.connect(_start.bind(i))
 		diff_row.add_child(b)
 	v.add_child(diff_row)
-	var story := _btn("القصة: معركة بيجي  (قريباً)", func(): pass)
-	story.disabled = true
-	v.add_child(story)
+	v.add_child(_btn("القصة: معركة بيجي", _choose.bind("baiji")))
 	var surv := _btn("الصمود  (قريباً)", func(): pass)
 	surv.disabled = true
 	v.add_child(surv)
@@ -74,7 +73,11 @@ func _btn(text: String, cb: Callable) -> Button:
 	b.pressed.connect(cb)
 	return b
 
+func _choose(mode: String) -> void:
+	diff_row.visible = not diff_row.visible or pending != mode
+	pending = mode
+
 func _start(diff: int) -> void:
 	D.difficulty = diff
-	D.mode = "skirmish"
+	D.mode = pending
 	get_tree().change_scene_to_file("res://scenes/main.tscn")

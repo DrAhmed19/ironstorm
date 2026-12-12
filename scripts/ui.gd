@@ -26,6 +26,10 @@ var overlay: ColorRect
 var ov_title: Label
 var resume_b: Button
 var clickables := []
+var obj_l: Label
+var top_box: Control
+var brief: ColorRect
+var ov_why: Label
 var upd_t := 0.0
 
 static func box(c: Color, r := 14) -> StyleBoxFlat:
@@ -115,6 +119,12 @@ func setup(g) -> void:
 	top.add_child(tk_l)
 	top.add_child(bars[1])
 	_at(top, Vector2(0.5, 0), Vector2(-270, 12), Vector2(540, 48))
+	top_box = top
+	obj_l = Label.new()
+	obj_l.add_theme_font_size_override("font_size", 19)
+	obj_l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	obj_l.visible = false
+	_at(obj_l, Vector2(0, 0), Vector2(16, 66), Vector2(430, 44))
 
 	_at(_btn("II", Vector2(64, 52), _pause), Vector2(1, 0), Vector2(-80, 10), Vector2(64, 52))
 	build_b = _btn("بناء", Vector2(134, 60), _toggle_build)
@@ -193,6 +203,11 @@ func setup(g) -> void:
 	ov_title.add_theme_font_size_override("font_size", 56)
 	ov_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(ov_title)
+	ov_why = Label.new()
+	ov_why.add_theme_font_size_override("font_size", 22)
+	ov_why.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ov_why.visible = false
+	v.add_child(ov_why)
 	resume_b = _btn("استمرار", Vector2(320, 76), _resume)
 	v.add_child(resume_b)
 	v.add_child(_btn("معركة جديدة", Vector2(320, 76), _restart))
@@ -284,7 +299,7 @@ func _update_cards() -> void:
 		b.modulate = Color(1.0, 0.92, 0.45) if game.selected == sq else Color(1, 1, 1)
 
 func blocks(pos: Vector2) -> bool:
-	if overlay.visible:
+	if overlay.visible or brief != null:
 		return true
 	for c in clickables:
 		if is_instance_valid(c) and c.is_visible_in_tree() and c.get_global_rect().has_point(pos):
@@ -311,8 +326,59 @@ func _menu() -> void:
 	get_tree().paused = false
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
-func end(win: bool) -> void:
-	ov_title.text = "انتصرت!" if win else "خسرت المعركة"
+func set_objective(t: String) -> void:
+	obj_l.text = t
+	obj_l.visible = true
+	top_box.visible = false
+	hint.offset_top = 116
+	hint.offset_bottom = 182
+
+## شاشة الإيجاز قبل المهمة: العنوان، القصة، والأهداف. اللعبة واگفة لحد ما تضغط ابدأ.
+func briefing(title: String, text: String, stages: Array) -> void:
+	brief = ColorRect.new()
+	brief.color = Color(0.03, 0.04, 0.05, 0.94)
+	brief.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(brief)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	brief.add_child(center)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size = Vector2(760, 0)
+	v.add_theme_constant_override("separation", 12)
+	center.add_child(v)
+	var t := Label.new()
+	t.text = title
+	t.add_theme_font_size_override("font_size", 44)
+	t.add_theme_color_override("font_color", Color(1.0, 0.84, 0.35))
+	t.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var body := Label.new()
+	body.text = text + "\n\nالأهداف:\n" + "\n".join(stages.map(func(s): return "• " + s))
+	body.add_theme_font_size_override("font_size", 19)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# النص يتمرر إذا الشاشة صغيرة، وزر البدء يبقى ظاهر دائماً
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(760, 400)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.add_child(body)
+	v.add_child(sc)
+	var go := _btn("ابدأ المهمة", Vector2(300, 76), _start_mission)
+	go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(go)
+	get_tree().paused = true
+
+func _start_mission() -> void:
+	brief.queue_free()
+	brief = null
+	get_tree().paused = false
+
+func end(win: bool, why := "") -> void:
+	ov_title.text = ("انتصرت! تحرر المصفى" if game.mission != null else "انتصرت!") if win else "خسرت المعركة"
+	ov_why.text = why
+	ov_why.visible = why != ""
 	resume_b.visible = false
 	overlay.visible = true
 

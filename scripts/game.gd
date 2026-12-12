@@ -11,8 +11,11 @@ const UIScript := preload("res://scripts/ui.gd")
 const InputScript := preload("res://scripts/input.gd")
 const AIScript := preload("res://scripts/ai.gd")
 const FXScript := preload("res://scripts/fx.gd")
+const BaijiScript := preload("res://scripts/baiji.gd")
 
 var demo := false
+## مهمة القصة إذا موجودة، وإلا معركة سريعة
+var mission = null
 var ready_ok := false
 var game_over := false
 var nav_region: NavigationRegion3D
@@ -69,7 +72,13 @@ func _ready() -> void:
 	_env()
 	nav_region = NavigationRegion3D.new()
 	add_child(nav_region)
-	MapScript.build(self)
+	if D.mode == "baiji" and not demo:
+		mission = BaijiScript.new(self)
+		# الفرقة الذهبية ضد داعش
+		col = [Color(0.86, 0.68, 0.22), Color(0.24, 0.23, 0.22)]
+		mission.build_map()
+	else:
+		MapScript.build(self)
 	cam_rig = CamScript.new()
 	add_child(cam_rig)
 	cam_rig.setup(hq_pos[0] + Vector3(12, 0, -12))
@@ -83,6 +92,11 @@ func _ready() -> void:
 	add_child(player)
 	player.setup(self)
 	await _bake()
+	if mission != null:
+		ais.append(AIScript.new(self, 1, true))
+		mission.start()
+		ready_ok = true
+		return
 	for s in 2:
 		spawn_squad(s, 0)
 		spawn_squad(s, 0)
@@ -544,11 +558,11 @@ func on_death(s) -> void:
 			selected = null
 	ui.refresh()
 
-func end_game(winner: int) -> void:
+func end_game(winner: int, why := "") -> void:
 	if game_over:
 		return
 	game_over = true
-	ui.end(winner == 0)
+	ui.end(winner == 0, why)
 
 # ---------------------------------------------------------------- loop
 
@@ -567,6 +581,8 @@ func _physics_process(delta: float) -> void:
 	_points(delta)
 	_economy(delta)
 	_fog(delta)
+	if mission != null:
+		mission.tick(delta)
 	for ai in ais:
 		ai.tick(delta)
 
@@ -621,6 +637,8 @@ func _economy(delta: float) -> void:
 			if prod[s] < 0.0:
 				spawn_squad(s, prod_type[s])
 	# النقاط تنزل بس لما طرف يمسك الأغلبية (3 من 5)، حتى المعركة ما تنحسم بسرعة
+	if mission != null:
+		return
 	var diff := owned(0) - owned(1)
 	if diff > 0 and owned(0) >= 3:
 		tickets[1] -= diff * 0.15 * delta
