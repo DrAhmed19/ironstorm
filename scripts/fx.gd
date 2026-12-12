@@ -9,10 +9,22 @@ var tracers: Array = []
 var marks: Array = []
 var booms: Array = []
 var nades: Array = []
+## أصوات المعركة: مجموعة مشغلات ثابتة، وكل نوع ما يتكرر أسرع من حد معين حتى ما يصير ضجيج.
+const Assets := preload("res://scripts/assets.gd")
+var voices: Array = []
+var voice_i := 0
+var last_snd := {}
 var rockets: Array = []
 
 func setup(g) -> void:
 	game = g
+	for i in 12:
+		var p := AudioStreamPlayer3D.new()
+		p.unit_size = 14.0
+		p.max_distance = 140.0
+		p.bus = "Master"
+		game.add_child(p)
+		voices.append(p)
 	im = ImmediateMesh.new()
 	mesh = im
 	var m := StandardMaterial3D.new()
@@ -22,6 +34,22 @@ func setup(g) -> void:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material_override = m
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func sound(kind: String, p: Vector3, db := 0.0) -> void:
+	var now := Time.get_ticks_msec()
+	if now - int(last_snd.get(kind, 0)) < (45 if kind == "shot" else 90):
+		return
+	var st := Assets.sound(kind)
+	if st == null:
+		return
+	last_snd[kind] = now
+	var v: AudioStreamPlayer3D = voices[voice_i]
+	voice_i = (voice_i + 1) % voices.size()
+	v.stream = st
+	v.global_position = p
+	v.volume_db = db + randf_range(-2.0, 1.0)
+	v.pitch_scale = randf_range(0.92, 1.08)
+	v.play()
 
 func tracer(a: Vector3, b: Vector3) -> void:
 	tracers.append({"a": a, "b": b, "t": 0.0})
@@ -35,6 +63,8 @@ func ping(p: Vector3) -> void:
 
 func boom(p: Vector3, r := 4.5) -> void:
 	booms.append({"p": p, "t": 0.0, "r": r})
+	if r >= 2.0:
+		sound("boom", p, 2.0 if r > 4.0 else -2.0)
 
 ## صاروخ آر بي جي: يطير خط مستقيم، ولما يوصل ينادي cb.
 func rocket(a: Vector3, b: Vector3, cb: Callable) -> void:

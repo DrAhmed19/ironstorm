@@ -10,7 +10,7 @@ const SQUADS := [
 	{"id": "assault", "name": "اقتحام", "cost": 120, "men": 5, "hp": 110.0, "reach": 18.0, "acc": 0.75, "dmg": 22.0, "sup": 4.0, "cd": Vector2(0.55, 0.95), "speed": 4.0, "nade": true, "needs": "barracks", "mun": 0, "vehicle": false},
 	{"id": "rpg", "name": "آر بي جي", "cost": 120, "men": 3, "hp": 90.0, "reach": 24.0, "acc": 0.5, "dmg": 14.0, "sup": 4.0, "cd": Vector2(1.0, 1.6), "speed": 3.4, "nade": false, "needs": "barracks", "mun": 30, "vehicle": false,
 		"at": {"reach": 26.0, "acc": 0.65, "dmg": 240.0, "cd": Vector2(4.0, 5.0)}},
-	{"id": "humvee", "name": "همر", "cost": 180, "men": 1, "hp": 650.0, "reach": 30.0, "acc": 0.5, "dmg": 12.0, "sup": 10.0, "cd": Vector2(0.2, 0.35), "speed": 7.0, "nade": false, "needs": "barracks", "mun": 40, "vehicle": true,
+	{"id": "humvee", "name": "جيب", "cost": 180, "men": 1, "hp": 650.0, "reach": 30.0, "acc": 0.5, "dmg": 12.0, "sup": 10.0, "cd": Vector2(0.2, 0.35), "speed": 7.0, "nade": false, "needs": "barracks", "mun": 40, "vehicle": true,
 		"armor": {"bullet": 0.35, "blast": 1.0}},
 	{"id": "tank", "name": "دبابة", "cost": 280, "men": 1, "hp": 1600.0, "reach": 26.0, "acc": 0.45, "dmg": 10.0, "sup": 9.0, "cd": Vector2(0.25, 0.4), "speed": 4.5, "nade": false, "needs": "factory", "mun": 90, "vehicle": true,
 		"armor": {"bullet": 0.05, "blast": 0.3},

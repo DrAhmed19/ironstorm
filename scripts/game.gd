@@ -13,6 +13,7 @@ const AIScript := preload("res://scripts/ai.gd")
 const FXScript := preload("res://scripts/fx.gd")
 const BaijiScript := preload("res://scripts/baiji.gd")
 const Scenery := preload("res://scripts/scenery.gd")
+const Assets := preload("res://scripts/assets.gd")
 
 var demo := false
 ## مهمة القصة إذا موجودة، وإلا معركة سريعة
@@ -117,7 +118,9 @@ func _env() -> void:
 	sm.sky_horizon_color = Color(0.78, 0.76, 0.7)
 	sm.ground_horizon_color = Color(0.6, 0.55, 0.45)
 	sm.ground_bottom_color = Color(0.35, 0.3, 0.25)
-	sky.sky_material = sm
+	# سماء حقيقية (Poly Haven) إذا موجودة
+	var real_sky = Assets.sky_material()
+	sky.sky_material = real_sky if real_sky != null else sm
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.ambient_light_energy = 0.9
@@ -175,7 +178,8 @@ func make_tank(p: Vector3, size: Vector3) -> void:
 ## بعد ما تنبني الخريطة: أرض رملية ونخيل بالأماكن الفارغة.
 func dress_map(ground: Color) -> void:
 	var gmi: MeshInstance3D = nav_region.get_child(0).get_child(1)
-	gmi.material_override = Scenery.ground_material(ground)
+	var real_ground = Assets.ground_material()
+	gmi.material_override = real_ground if real_ground != null else Scenery.ground_material(ground)
 	var space := get_world_3d().direct_space_state
 	Scenery.palms(self, 34, func(p: Vector3) -> bool:
 		for pt in points:
@@ -532,6 +536,8 @@ func shoot(a, t) -> void:
 		to += Vector3(randf_range(-1.2, 1.2), randf_range(-0.6, 0.8), randf_range(-1.2, 1.2))
 	fx.tracer(a.muzzle(), to)
 	a.flash()
+	if a.visible:
+		fx.sound("shot", a.position, -6.0)
 	if hit:
 		t.damage(w.dmg)
 
@@ -542,6 +548,7 @@ func fire_rocket(a, t, at: Dictionary) -> void:
 	if not hit:
 		to = t.position + Vector3(randf_range(-2.5, 2.5), 0.2, randf_range(-2.5, 2.5))
 	a.flash()
+	fx.sound("cannon", a.position, 0.0 if a.vehicle else -5.0)
 	fx.rocket(a.muzzle(), to, _rocket_hit.bind(t, to, hit, at, a.side))
 
 func _rocket_hit(t, p: Vector3, hit: bool, at: Dictionary, side: int) -> void:

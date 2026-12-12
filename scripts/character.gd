@@ -3,6 +3,7 @@ extends RefCounted
 ## ملفات ميكسامو ما تنرفع للمستودع العام: تجي وقت البناء من المكتبة الخاصة لمجلد private/.
 ## إذا ما موجودة، اللعبة ترجع للمجسمات البسيطة.
 
+const Assets := preload("res://scripts/assets.gd")
 const ROOT := "res://private/mixamo/"
 const SKIN := ROOT + "character/Swat.fbx"
 ## اسم الحركة باللعبة: [الملف، تتكرر؟]
@@ -52,8 +53,13 @@ static func make(team: Color, side: int, gun: Mesh) -> Array:
 		for s in mi.mesh.get_surface_count():
 			mi.set_surface_override_material(s, _tinted(mi.mesh.surface_get_material(s), team, side))
 	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
-	var g := MeshInstance3D.new()
-	g.mesh = gun
+	# بندقية حقيقية إذا موجودة، وإلا عصا بسيطة
+	var g: Node3D = Assets.rifle(side)
+	if g != null:
+		g.set_meta("grip", true)
+	else:
+		g = MeshInstance3D.new()
+		g.mesh = gun
 	g.name = "Gun"
 	sk.add_child(g)
 	return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand")]
@@ -68,7 +74,9 @@ static func aim_gun(sk: Skeleton3D, g: Node3D, rh: int, lh: int) -> void:
 	if d.length() < 0.01:
 		return
 	d = d.normalized()
-	g.transform = Transform3D(Basis.looking_at(d, Vector3.UP), a + d * 0.3)
+	# البندقية الحقيقية أصلها المقبض فتنحط باليد، والعصا من نصها
+	var at: Vector3 = a + Vector3(0, -0.04, 0) if g.has_meta("grip") else a + d * 0.3
+	g.transform = Transform3D(Basis.looking_at(d, Vector3.UP), at)
 
 
 static func _tinted(m: Material, team: Color, side: int) -> Material:

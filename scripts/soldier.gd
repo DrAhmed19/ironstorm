@@ -4,6 +4,7 @@ extends Node3D
 const D := preload("res://scripts/defs.gd")
 const Kit := preload("res://scripts/meshkit.gd")
 const Char := preload("res://scripts/character.gd")
+const Assets := preload("res://scripts/assets.gd")
 
 var game
 var sq
@@ -54,7 +55,8 @@ func setup(g, s) -> void:
 		add_child(r[0])
 		anim = r[1]
 		rig = r.slice(2)
-		rig[1].material_override = g.smat(Color(0.08, 0.08, 0.08))
+		if rig[1] is MeshInstance3D:
+			rig[1].material_override = g.smat(Color(0.08, 0.08, 0.08))
 		_play("idle")
 		gun_tip = Vector3(0.15, 1.35, 0.7)
 		# دائرة صغيرة بلون الجيش تحت كل جندي حتى تعرف منو منو
@@ -93,7 +95,13 @@ func setup(g, s) -> void:
 ## همر: جسم، عجلات، ورشاش فوگ يدور لوحده.
 func _build_vehicle(g, c: Color) -> void:
 	if sq.def.id == "tank":
-		_build_tank(g, c)
+		if Assets.has(Assets.TANK):
+			_real_tank()
+		else:
+			_build_tank(g, c)
+		return
+	if Assets.has(Assets.JEEP):
+		_real_jeep(g, c)
 		return
 	var key := "humvee|%d" % side
 	var black := Color(0.1, 0.1, 0.1)
@@ -111,6 +119,52 @@ func _build_vehicle(g, c: Color) -> void:
 	var tm := MeshInstance3D.new()
 	tm.mesh = Kit.merge(key + "|turret", [[Kit.box(Vector3(0.7, 0.35, 0.7)), Kit.at(Vector3.ZERO), c.darkened(0.4)],
 		[Kit.box(Vector3(0.14, 0.14, 1.3)), Kit.at(Vector3(0, 0.1, 0.65)), black]])
+	turret.add_child(tm)
+
+## الدبابة الحقيقية (Quaternius Tank2، CC0): البرج والمدفع ينفصلون حتى يدورون لوحدهم.
+var tank_anim: AnimationPlayer
+
+func _real_tank() -> void:
+	var m := Assets.model(Assets.TANK, side)
+	# طولها بالموديل ~17.7 على محور X وواجهتها -X: نصغّرها لـ5 متر وندوّرها لـ+Z
+	m.scale = Vector3.ONE * 0.28
+	m.rotation.y = PI * 0.5
+	add_child(m)
+	var tur: Node3D = m.find_child("Tank_Turret", true, false)
+	var gun_n: Node3D = m.find_child("Tank_Gun", true, false)
+	# الجندي بعده مو داخل المشهد، فنحسب بالإحداثيات المحلية بدل العالمية
+	var mt: Transform3D = m.transform
+	var tt: Transform3D = mt * tur.transform
+	var gt: Transform3D = mt * gun_n.transform
+	turret = Node3D.new()
+	turret.position = tt * (tur as MeshInstance3D).get_aabb().get_center()
+	add_child(turret)
+	var inv := Transform3D(Basis(), -turret.position)
+	m.remove_child(tur)
+	m.remove_child(gun_n)
+	turret.add_child(tur)
+	turret.add_child(gun_n)
+	tur.transform = inv * tt
+	gun_n.transform = inv * gt
+	# الفوهة: أبعد نقطة للمدفع بإتجاه الأمام
+	var ab: AABB = gun_n.transform * (gun_n as MeshInstance3D).get_aabb()
+	tip_z = ab.end.z
+	var aps := m.find_children("*", "AnimationPlayer", true, false)
+	if aps.size() > 0:
+		tank_anim = aps[0]
+
+## الجيب (GAZ-67، CC0) ورشاش فوگه.
+func _real_jeep(g, c: Color) -> void:
+	var m := Assets.model(Assets.JEEP, side)
+	m.scale = Vector3.ONE * 1.3
+	add_child(m)
+	turret = Node3D.new()
+	turret.position = Vector3(0, 2.15, -0.2)
+	add_child(turret)
+	var tm := MeshInstance3D.new()
+	tm.mesh = Kit.merge("jeep_mg", [[Kit.box(Vector3(0.35, 0.3, 0.5)), Kit.at(Vector3.ZERO), Color(0.15, 0.15, 0.13)],
+		[Kit.box(Vector3(0.1, 0.1, 1.1)), Kit.at(Vector3(0, 0.05, 0.6)), Color(0.06, 0.06, 0.06)],
+		[Kit.box(Vector3(0.6, 0.45, 0.05)), Kit.at(Vector3(0, 0.1, 0.25)), c.darkened(0.4)]])
 	turret.add_child(tm)
 
 ## دبابة: جنازير، جسم واطي، وبرج كبير بمدفع طويل.
@@ -306,6 +360,12 @@ func tick(delta: float) -> void:
 		target = null if sq.retreating else game.find_target(self)
 	if target != null and (not is_instance_valid(target) or target.dead):
 		target = null
+	if tank_anim != null:
+		if is_moving():
+			if not tank_anim.is_playing():
+				tank_anim.play(Array(tank_anim.get_animation_list()).filter(func(a): return a.ends_with("Forward"))[0])
+		elif tank_anim.is_playing():
+			tank_anim.stop()
 	if target != null and vehicle:
 		var td: Vector3 = target.position - position
 		turret.rotation.y = lerp_angle(turret.rotation.y, atan2(td.x, td.z) - rotation.y, minf(1.0, 8.0 * delta))

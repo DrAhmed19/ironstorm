@@ -19,11 +19,25 @@ jobs:
           MIXAMO_TOKEN: ${{ secrets.MIXAMO_TOKEN }}
         run: |
           if [ -n "$MIXAMO_TOKEN" ]; then
-            git clone -q --depth 1 "https://x-access-token:${MIXAMO_TOKEN}@github.com/DrAhmed19/mixamo-library" /tmp/lib
-            mkdir -p private/mixamo
+            # المكتبة كبيرة (أكثر من 1 جيگا)، فنسحب بس الملفات اللي تحتاجها اللعبة
+            git clone -q --depth 1 --filter=blob:none --sparse "https://x-access-token:${MIXAMO_TOKEN}@github.com/DrAhmed19/mixamo-library" /tmp/lib
+            K=/tmp/lib/_packs
+            git -C /tmp/lib sparse-checkout set --no-cone /ironstorm/ \
+              /_packs/quaternius_animatedtanks/FBX/Tank2.fbx "/_packs/vehicles/lowpoly-soviet-jeep/GAZ 67.fbx" \
+              "/_packs/quaternius_guns/Ultimate Gun Pack - July 2019/FBX/AssaultRifle_1.fbx" \
+              "/_packs/quaternius_guns/Ultimate Gun Pack - July 2019/FBX/AssaultRifle2_1.fbx" \
+              /_packs/textures/Ground054/Ground054_1K-JPG_Color.jpg /_packs/textures/Ground054/Ground054_1K-JPG_NormalGL.jpg \
+              /_packs/sky/qwantani_noon_puresky.hdr "/_packs/sounds/25-cc0-bang-firework-sfx/"
+            mkdir -p private/mixamo private/packs/{tank,jeep,guns,tex,sky,snd}
             cp -r /tmp/lib/ironstorm/* private/mixamo/
+            cp $K/quaternius_animatedtanks/FBX/Tank2.fbx private/packs/tank/
+            cp "$K/vehicles/lowpoly-soviet-jeep/GAZ 67.fbx" private/packs/jeep/gaz67.fbx
+            cp "$K/quaternius_guns/Ultimate Gun Pack - July 2019/FBX/"AssaultRifle{_1,2_1}.fbx private/packs/guns/
+            cp $K/textures/Ground054/Ground054_1K-JPG_{Color,NormalGL}.jpg private/packs/tex/
+            cp $K/sky/qwantani_noon_puresky.hdr private/packs/sky/
+            for f in shot_01 shot_02 shot_03 cannon_01 cannon_02 bang_01 bang_02 bang_03; do cp $K/sounds/25-cc0-bang-firework-sfx/$f.ogg private/packs/snd/; done
             rm -rf /tmp/lib
-            echo "mixamo assets: $(find private/mixamo -name '*.fbx' | wc -l) files"
+            echo "assets: $(find private -type f | wc -l) files"
           else
             echo "no MIXAMO_TOKEN: building with simple models"
           fi
