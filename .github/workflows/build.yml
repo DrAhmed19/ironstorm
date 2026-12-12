@@ -12,6 +12,21 @@ jobs:
       GV: 4.4.1
     steps:
       - uses: actions/checkout@v4
+      # حركات وشخصية ميكسامو من المكتبة الخاصة. ما تنحفظ بهذا المستودع العام، بس تدخل باللعبة وقت البناء.
+      # بدون السر MIXAMO_TOKEN اللعبة تنبني بالمجسمات البسيطة.
+      - name: Mixamo assets
+        env:
+          MIXAMO_TOKEN: ${{ secrets.MIXAMO_TOKEN }}
+        run: |
+          if [ -n "$MIXAMO_TOKEN" ]; then
+            git clone -q --depth 1 "https://x-access-token:${MIXAMO_TOKEN}@github.com/DrAhmed19/mixamo-library" /tmp/lib
+            mkdir -p private/mixamo
+            cp -r /tmp/lib/ironstorm/* private/mixamo/
+            rm -rf /tmp/lib
+            echo "mixamo assets: $(find private/mixamo -name '*.fbx' | wc -l) files"
+          else
+            echo "no MIXAMO_TOKEN: building with simple models"
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

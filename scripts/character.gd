@@ -1,0 +1,81 @@
+extends RefCounted
+## الجندي الحقيقي (Swat من Mixamo) مع حركاته.
+## ملفات ميكسامو ما تنرفع للمستودع العام: تجي وقت البناء من المكتبة الخاصة لمجلد private/.
+## إذا ما موجودة، اللعبة ترجع للمجسمات البسيطة.
+
+const ROOT := "res://private/mixamo/"
+const SKIN := ROOT + "character/Swat.fbx"
+## اسم الحركة باللعبة: [الملف، تتكرر؟]
+const ANIMS := {
+	"idle": ["shooting/002_Rifle_Idle.fbx", true],
+	"run": ["shooting/003_Running_With_Rifle_Aimed.fbx", true],
+	"fire": ["shooting/004_Firing_A_Rifle_While_Standing.fbx", true],
+	"crouch": ["idle/001_Crouching_Holding_A_Rifle.fbx", true],
+	"throw": ["shooting/005_Throwing_Something_Holding_Rifle_Aimed.fbx", false],
+	"die1": ["death/001_Dying_Reaction_While_Standing_Holding_A_Rifle.fbx", false],
+	"die2": ["death/002_Rifle_Death_From_The_Front.fbx", false],
+}
+
+static var _checked := false
+static var _ok := false
+static var _scene: PackedScene
+static var _lib: AnimationLibrary
+static var _mats := {}
+
+static func available() -> bool:
+	if not _checked:
+		_checked = true
+		_ok = ResourceLoader.exists(SKIN)
+		for k in ANIMS:
+			_ok = _ok and ResourceLoader.exists(ROOT + ANIMS[k][0])
+		if _ok:
+			_load()
+	return _ok
+
+static func _load() -> void:
+	_scene = load(SKIN)
+	_lib = AnimationLibrary.new()
+	for k in ANIMS:
+		var n: Node = (load(ROOT + ANIMS[k][0]) as PackedScene).instantiate()
+		var ap: AnimationPlayer = n.find_children("*", "AnimationPlayer", true, false)[0]
+		var a: Animation = ap.get_animation(ap.get_animation_list()[-1]).duplicate()
+		a.loop_mode = Animation.LOOP_LINEAR if ANIMS[k][1] else Animation.LOOP_NONE
+		_lib.add_animation(k, a)
+		n.free()
+
+## نسخة من الجندي بلون الجيش، وسلاح بإيده اليمنى. يرجّع [المجسم، مشغّل الحركات].
+static func make(team: Color, side: int, gun: Mesh) -> Array:
+	var n: Node3D = _scene.instantiate()
+	var ap: AnimationPlayer = n.find_children("*", "AnimationPlayer", true, false)[0]
+	ap.add_animation_library("s", _lib)
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			mi.set_surface_override_material(s, _tinted(mi.mesh.surface_get_material(s), team, side))
+	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
+	var g := MeshInstance3D.new()
+	g.mesh = gun
+	g.name = "Gun"
+	sk.add_child(g)
+	return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand")]
+
+## السلاح يمتد من اليد اليمنى باتجاه اليسرى، فيطلع صحيح بكل الحركات (وقوف، رمي، جلوس).
+static func aim_gun(sk: Skeleton3D, g: Node3D, rh: int, lh: int) -> void:
+	if rh < 0 or lh < 0:
+		return
+	var a := sk.get_bone_global_pose(rh).origin
+	var b := sk.get_bone_global_pose(lh).origin
+	var d := b - a
+	if d.length() < 0.01:
+		return
+	d = d.normalized()
+	g.transform = Transform3D(Basis.looking_at(d, Vector3.UP), a + d * 0.3)
+
+
+static func _tinted(m: Material, team: Color, side: int) -> Material:
+	var key := "%d|%d" % [side, m.get_instance_id()]
+	if not _mats.has(key):
+		var d: StandardMaterial3D = m.duplicate()
+		# الجيش الأول بلونه الأصلي، الثاني مصبوغ حتى يتميز
+		d.albedo_color = Color(1, 1, 1) if side == 0 else Color(1.0, 0.62, 0.52).lerp(team, 0.25)
+		_mats[key] = d
+	return _mats[key]

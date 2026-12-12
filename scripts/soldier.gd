@@ -3,6 +3,7 @@ extends Node3D
 
 const D := preload("res://scripts/defs.gd")
 const Kit := preload("res://scripts/meshkit.gd")
+const Char := preload("res://scripts/character.gd")
 
 var game
 var sq
@@ -29,6 +30,14 @@ var vehicle := false
 var turret: Node3D
 var gun_tip := Vector3(0.18, 1.15, 0.95)
 var tip_z := 1.3
+## الجندي الحقيقي (إذا موجود): مشغّل الحركات واسم الحركة الحالية
+var anim: AnimationPlayer
+var rig: Array = []
+var anim_now := ""
+var fire_t := 0.0
+var anim_far := false
+var anim_acc := 0.0
+var anim_n := 0
 
 func setup(g, s) -> void:
 	game = g
@@ -39,6 +48,21 @@ func setup(g, s) -> void:
 	vehicle = s.def.vehicle
 	if vehicle:
 		_build_vehicle(g, c)
+	elif Char.available():
+		var r: Array = Char.make(c, side, Kit.box(Vector3(0.07, 0.07, 0.75)))
+		add_child(r[0])
+		anim = r[1]
+		rig = r.slice(2)
+		rig[1].material_override = g.smat(Color(0.08, 0.08, 0.08))
+		_play("idle")
+		gun_tip = Vector3(0.15, 1.35, 0.7)
+		# دائرة صغيرة بلون الجيش تحت كل جندي حتى تعرف منو منو
+		var tm := CylinderMesh.new()
+		tm.top_radius = 0.4
+		tm.bottom_radius = 0.4
+		tm.height = 0.02
+		var td := _mesh(tm, Vector3(0, 0.03, 0), g.smat(Color(c.r, c.g, c.b, 0.55), true))
+		td.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	else:
 		_build_man(g, c, s)
 	var rm := CylinderMesh.new()
@@ -134,6 +158,45 @@ func _mesh(m: Mesh, p: Vector3, mat: Material) -> MeshInstance3D:
 		mi.material_override = mat
 	add_child(mi)
 	return mi
+
+func _play(n: String, speed := 1.0) -> void:
+	if anim == null:
+		return
+	anim.speed_scale = speed
+	if n != anim_now:
+		anim_now = n
+		anim.play("s/" + n, 0.2)
+
+## يختار الحركة حسب حالة الجندي: يركض، يرمي، متخبي، أو واگف.
+func _animate(delta: float) -> void:
+	if anim == null:
+		return
+	# اللي ما ينشاف (ضباب أو داخل بناية) ما نحسب حركته
+	anim.active = visible
+	if not visible:
+		return
+	# البعيد عن الكاميرا تتحدث حركته كل 4 إطارات بس، ما يبين الفرق وتوفر هواي
+	var far: bool = game.cam_rig.cam.global_position.distance_squared_to(position) > 2500.0
+	if far != anim_far:
+		anim_far = far
+		anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if far else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+	if far:
+		anim_acc += delta
+		anim_n += 1
+		if anim_n < 4:
+			return
+		anim.advance(anim_acc)
+		anim_acc = 0.0
+		anim_n = 0
+	if is_moving():
+		_play("run", clampf(_speed() / 3.6, 0.5, 1.6))
+	elif fire_t > 0.0:
+		_play("fire")
+	elif cover != null:
+		_play("crouch")
+	else:
+		_play("idle")
+	Char.aim_gun(rig[0], rig[1], rig[2], rig[3])
 
 func weapon() -> Dictionary:
 	return sq.def
@@ -257,10 +320,13 @@ func tick(delta: float) -> void:
 			var cd: Vector2 = sq.def.cd
 			fire_cd = randf_range(cd.x, cd.y) * (1.6 if sq.pinned() else 1.0)
 			game.shoot(self, target)
+			fire_t = 1.2
 	if flash_t > 0.0:
 		flash_t -= delta
 		if flash_t <= 0.0:
 			flash_mi.visible = false
+	fire_t -= delta
+	_animate(delta)
 	ring.visible = game.selected == sq
 	if sq.pinned():
 		mark.visible = true
@@ -301,6 +367,15 @@ func _die() -> void:
 		var tv := create_tween()
 		tv.tween_interval(8.0)
 		tv.tween_callback(queue_free)
+		return
+	if anim != null:
+		anim.active = true
+		anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+		anim_now = ""
+		_play("die1" if randf() < 0.5 else "die2")
+		var ta := create_tween()
+		ta.tween_interval(6.0)
+		ta.tween_callback(queue_free)
 		return
 	var tw := create_tween()
 	tw.set_parallel(true)
