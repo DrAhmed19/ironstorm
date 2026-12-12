@@ -1,0 +1,34 @@
+# عاصفة الحديد (IronStorm) — ملاحظات لـClaude
+
+## اللعبة
+استراتيجية ثلاثية الأبعاد بكاميرا مائلة (مزيج Company of Heroes 3 وMen of War: Assault Squad 2)، Godot 4.4.1، أندرويد (Poco X7 Pro) + ويندوز.
+الأطوار: معركة سريعة (3 صعوبات)، قصة (معركة بيجي: الفرقة الذهبية ضد داعش)، الصمود (لسه).
+
+## طريقة الشغل (من 0.13.1)
+- شغلة وحدة لحد ما تكمل وتنظف (مثلاً الجندي: حركات، مشية، مسكة السلاح، رمي، أصوات، مؤثرات)، وتنجرب بـ«المختبر» قبل ما ترجع للمعركة.
+- ما نرفع تحديث لـmain إلا لما الشغلة تخلص. dev للشغل اليومي.
+- كل شي بصري يتفحص بصور (3 زوايا على الأقل) قبل التسليم.
+- الردود بالعراقي، قصيرة. المستخدم ما يشغّل أوامر بنفسه.
+
+## البناء والتحديث
+- `.github/workflows/build.yml`: push على main → APK + EXE بـRelease `v<version>`، والتحديث يوصل داخل اللعبة (`scripts/updater.gd`).
+- قبل كل رفع: ارفع `config/version` بـproject.godot و`version/code` + `version/name` بـexport_presets.cfg، وأضف للـCHANGELOG.
+- مفتاح التوقيع بكاش Actions (`keepalive.yml` يحافظ عليه).
+
+## الأصول (مهم)
+- المستودع عام. ملفات ميكسامو والحزم ما تنرفع هنا أبداً.
+- تجي وقت البناء من المكتبة الخاصة `DrAhmed19/mixamo-library` (سر `MIXAMO_TOKEN`، sparse checkout) لمجلد `private/` (بـ.gitignore).
+- محلياً: انسخ نفس الملفات لـ`private/` حتى تجرب. قائمة الملفات بخطوة «Mixamo assets» بالـworkflow.
+- اقرأ CLAUDE.md مال المكتبة قبل ما تنزل شي. حركات جديدة: `mixamo-app/tools/mixamo_dl.py`. OpenGameArt: `oga_fetch.py`.
+- Blender يشتغل بالسحابة: `pip install --break-system-packages bpy` (Blender 5.3).
+
+## الكود (scripts/)
+- `defs.gd` كل الأرقام. `game.gd` المعركة. `squad.gd` / `soldier.gd` / `structure.gd` الوحدات.
+- `ai.gd` العدو (passive للمهمات). `baiji.gd` مهمة بيجي. `map.gd` + `scenery.gd` الخريطة.
+- `character.gd` جندي Swat + حركاته + صبغ اللبس (شيدر). `assets.gd` الحزم (دبابة، جيب، بنادق، أرض، سماء، أصوات).
+- `meshkit.gd` دمج المجسمات (رسمة وحدة لكل نوع) + RPG-7 و M2 المرسومة.
+- `ui.gd` الواجهة، `input.gd` اللمس، `fx.gd` المؤثرات والأصوات، `cam.gd` الكاميرا.
+
+## الفحص
+- Godot بـ`/home/claude/tools` (نزّله من GitHub releases إذا مو موجود). معارك آلية: `-- --demo`.
+- صور: `xvfb-run` + `--write-movie` أو حفظ الشاشة من سكربت.
