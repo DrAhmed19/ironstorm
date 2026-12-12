@@ -54,6 +54,25 @@ func _economy() -> void:
 			type = 2 if have[2] < have[0] else 0
 	g.request_squad(side, type)
 
+## نقطة نملكها (أو نحتلها) وعليها جنود عدو، قريبة من هالفرقة. وإلا -1.
+func _threatened(from: Vector3) -> int:
+	var g = game
+	var best := -1
+	var bd := 40.0
+	for i in g.points.size():
+		var p = g.points[i]
+		if p.owner != side and p.prog * (1.0 if side == 0 else -1.0) <= 0.3:
+			continue
+		var d: float = from.distance_to(p.pos)
+		if d > bd:
+			continue
+		for sq in g.squads:
+			if sq.side != side and sq.members.any(func(m): return m.position.distance_to(p.pos) < D.CAP_R + 6.0):
+				best = i
+				bd = d
+				break
+	return best
+
 func _place(kind: String, around: Vector3, r: float) -> void:
 	for i in 12:
 		if game.build(side, kind, around + Vector3(randf_range(-r, r), 0, randf_range(-r, r))):
@@ -93,6 +112,15 @@ func _command() -> void:
 				sq.move_to(eh + (Vector3.ZERO - eh).normalized() * 10.0)
 			continue
 		var cur: int = sq.goal
+		# الدفاع: إذا نقطة إلنا عليها عدو، اللي قريب يروح يدافع
+		var threat := _threatened(sq.center())
+		if threat >= 0 and threat != cur:
+			if cur >= 0:
+				taken[cur] = taken.get(cur, 1) - 1
+			taken[threat] = taken.get(threat, 0) + 1
+			sq.goal = threat
+			sq.move_to(g.points[threat].pos + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2)))
+			continue
 		if cur >= 0 and g.points[cur].owner != side:
 			continue
 		var c: Vector3 = sq.center()
@@ -101,7 +129,12 @@ func _command() -> void:
 		for i in g.points.size():
 			var p = g.points[i]
 			var full: bool = p.owner == side and absf(p.prog) >= 1.0
-			var sc: float = c.distance_to(p.pos) + taken.get(i, 0) * 30.0 + (60.0 if full else 0.0)
+			var sc: float = c.distance_to(p.pos) + (60.0 if full else 0.0)
+			if p.owner == 1 - side:
+				# نقطة العدو: يهجمون سوا، الثاني يلحق الأول بدل ما كل واحد يروح وحده
+				sc += 25.0 - taken.get(i, 0) * 25.0
+			else:
+				sc += taken.get(i, 0) * 30.0
 			if sc < bs:
 				bs = sc
 				best = i

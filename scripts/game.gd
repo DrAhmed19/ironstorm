@@ -607,7 +607,9 @@ func owned(side: int) -> int:
 func income(side: int) -> Vector2:
 	var own := owned(side)
 	var m: float = D.DIFF[D.difficulty].income if side == 1 and not demo else 1.0
-	return Vector2(1.5 + 1.2 * own, 0.3 + 0.5 * own) * m
+	# الطرف المتأخر ياخذ رجال إضافيين حتى يگدر يرجع
+	var behind := maxi(0, owned(1 - side) - own)
+	return Vector2(1.5 + 1.2 * own + 1.0 * behind, 0.3 + 0.5 * own) * m
 
 func _economy(delta: float) -> void:
 	for s in 2:
@@ -618,11 +620,12 @@ func _economy(delta: float) -> void:
 			prod[s] -= delta
 			if prod[s] < 0.0:
 				spawn_squad(s, prod_type[s])
+	# النقاط تنزل بس لما طرف يمسك الأغلبية (3 من 5)، حتى المعركة ما تنحسم بسرعة
 	var diff := owned(0) - owned(1)
-	if diff > 0:
-		tickets[1] -= diff * 0.3 * delta
-	elif diff < 0:
-		tickets[0] -= -diff * 0.3 * delta
+	if diff > 0 and owned(0) >= 3:
+		tickets[1] -= diff * 0.15 * delta
+	elif diff < 0 and owned(1) >= 3:
+		tickets[0] -= -diff * 0.15 * delta
 	if tickets[0] <= 0.0:
 		end_game(1)
 	elif tickets[1] <= 0.0:
