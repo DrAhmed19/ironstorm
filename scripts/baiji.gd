@@ -55,7 +55,7 @@ func build_map() -> void:
 	# المصفى: سور، خزانات كبيرة، ومباني تحكم يتحصن بيها المدافعين
 	var steel := Color(0.55, 0.56, 0.55)
 	for t in [[40, -28], [48, -36], [44, -50], [52, -52]]:
-		g.block(Vector3(t[0], 3.5, t[1]), Vector3(6, 7, 6), steel, "")
+		g.make_tank(Vector3(t[0], 0, t[1]), Vector3(6, 7, 6))
 	g.block(Vector3(46, 1.0, -56), Vector3(24, 2, 1.2), Color(0.4, 0.4, 0.4), "")
 	MapScript._line(g, 21, -46, false, 24.0, "heavy")
 	MapScript._line(g, 44, -21, true, 26.0, "heavy")

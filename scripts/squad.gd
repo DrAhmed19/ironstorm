@@ -201,6 +201,7 @@ func throw_nade() -> bool:
 		return false
 	game.mun[side] -= D.NADE.mun
 	nade_cd = D.NADE.cd
+	t[0].throw_anim()
 	game.fx.grenade(t[0].muzzle(), t[1].position, side)
 	return true
 

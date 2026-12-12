@@ -35,6 +35,7 @@ var anim: AnimationPlayer
 var rig: Array = []
 var anim_now := ""
 var fire_t := 0.0
+var throw_t := 0.0
 var anim_far := false
 var anim_acc := 0.0
 var anim_n := 0
@@ -168,6 +169,12 @@ func _play(n: String, speed := 1.0) -> void:
 		anim.play("s/" + n, 0.2)
 
 ## يختار الحركة حسب حالة الجندي: يركض، يرمي، متخبي، أو واگف.
+## حركة رمي القنبلة: تشتغل ثانية وحدة وبعدين ترجع الحركة الطبيعية.
+func throw_anim() -> void:
+	if anim != null:
+		_play("throw")
+		throw_t = 1.0
+
 func _animate(delta: float) -> void:
 	if anim == null:
 		return
@@ -188,7 +195,9 @@ func _animate(delta: float) -> void:
 		anim.advance(anim_acc)
 		anim_acc = 0.0
 		anim_n = 0
-	if is_moving():
+	if throw_t > 0.0:
+		throw_t -= delta
+	elif is_moving():
 		_play("run", clampf(_speed() / 3.6, 0.5, 1.6))
 	elif fire_t > 0.0:
 		_play("fire")

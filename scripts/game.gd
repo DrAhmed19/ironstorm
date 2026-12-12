@@ -12,6 +12,7 @@ const InputScript := preload("res://scripts/input.gd")
 const AIScript := preload("res://scripts/ai.gd")
 const FXScript := preload("res://scripts/fx.gd")
 const BaijiScript := preload("res://scripts/baiji.gd")
+const Scenery := preload("res://scripts/scenery.gd")
 
 var demo := false
 ## مهمة القصة إذا موجودة، وإلا معركة سريعة
@@ -92,6 +93,7 @@ func _ready() -> void:
 	add_child(player)
 	player.setup(self)
 	await _bake()
+	dress_map(Color(0.6, 0.53, 0.38))
 	if mission != null:
 		ais.append(AIScript.new(self, 1, true))
 		mission.start()
@@ -120,6 +122,11 @@ func _env() -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.ambient_light_energy = 0.9
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	# غبرة خفيفة بالجو مثل صيف العراق
+	e.fog_enabled = true
+	e.fog_light_color = Color(0.78, 0.72, 0.6)
+	e.fog_density = 0.0035
+	e.fog_sky_affect = 0.3
 	we.environment = e
 	add_child(we)
 	var sun := DirectionalLight3D.new()
@@ -157,6 +164,32 @@ func block(pos: Vector3, size: Vector3, c: Color, cover: String) -> StaticBody3D
 				var off := Vector3(t, 0, 0) if along_x else Vector3(0, 0, t)
 				cover_spots.append({"pos": Vector3(pos.x, 0, pos.z) + off + nrm * th, "n": nrm, "by": null, "dead": false, "kind": cover})
 	return sb
+
+## خزان مصفى: تصادم صندوق، وشكل أسطوانة.
+func make_tank(p: Vector3, size: Vector3) -> void:
+	var body := block(p + Vector3(0, size.y * 0.5, 0), size, Color.WHITE, "")
+	var mi: MeshInstance3D = body.get_child(1)
+	mi.mesh = Scenery.tank_mesh(size)
+	mi.material_override = null
+
+## بعد ما تنبني الخريطة: أرض رملية ونخيل بالأماكن الفارغة.
+func dress_map(ground: Color) -> void:
+	var gmi: MeshInstance3D = nav_region.get_child(0).get_child(1)
+	gmi.material_override = Scenery.ground_material(ground)
+	var space := get_world_3d().direct_space_state
+	Scenery.palms(self, 34, func(p: Vector3) -> bool:
+		for pt in points:
+			if p.distance_to(pt.pos) < D.CAP_R + 3.0:
+				return true
+		for s in hq_pos:
+			if p.distance_to(s) < 16.0:
+				return true
+		var q := PhysicsShapeQueryParameters3D.new()
+		var sh := SphereShape3D.new()
+		sh.radius = 2.5
+		q.shape = sh
+		q.transform = Transform3D(Basis(), p + Vector3(0, 2.6, 0))
+		return not space.intersect_shape(q, 1).is_empty())
 
 func make_point(p: Vector3) -> void:
 	var disc := MeshInstance3D.new()
@@ -197,9 +230,12 @@ func make_point(p: Vector3) -> void:
 func make_house(p: Vector3, size: Vector3) -> void:
 	var body := block(p + Vector3(0, size.y * 0.5, 0), size, MapScript.HOUSE, "")
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = MapScript.HOUSE
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
 	mat.roughness = 0.9
-	body.get_child(1).material_override = mat
+	var mi: MeshInstance3D = body.get_child(1)
+	mi.mesh = Scenery.house_mesh(size, absi(int(p.x * 7.0 + p.z * 3.0)) % Scenery.WALLS.size())
+	mi.material_override = mat
 	var h := {"pos": Vector3(p.x, 0, p.z), "size": size, "body": body, "mat": mat, "sq": null, "door": Vector3.ZERO, "seen": false}
 	houses.append(h)
 	props.append({"body": body, "pos": h.pos, "size": size, "hp": D.PROP_HP.house, "spots": [], "house": h})
@@ -261,7 +297,7 @@ func free_house_near(p: Vector3, r: float):
 	return null
 
 func tint_house(h) -> void:
-	var c: Color = MapScript.HOUSE
+	var c := Color(1, 1, 1)
 	var sq = h.sq
 	if sq != null and sq.house == h and (sq.side == 0 or demo or h.seen):
 		c = c.lerp(col[sq.side], 0.45)
