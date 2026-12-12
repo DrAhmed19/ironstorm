@@ -34,4 +34,4 @@ static func _line(g, x: float, z: float, along_x: bool, length: float, kind: Str
 	var h := 0.9 if kind == "heavy" else 0.6
 	var t := 0.5 if kind == "heavy" else 0.15
 	var size := Vector3(length, h, t) if along_x else Vector3(t, h, length)
-	g.block(Vector3(x, h * 0.5, z), size, HEAVY if kind == "heavy" else LIGHT, kind)
+	g.wall(Vector3(x, h * 0.5, z), size, HEAVY if kind == "heavy" else LIGHT, kind)

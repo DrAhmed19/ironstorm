@@ -27,6 +27,8 @@ var structs: Array = []
 var points: Array = []
 var cover_spots: Array = []
 var houses: Array = []
+## جدران وأسيجة وبنايات تنهدم بالانفجارات
+var props: Array = []
 var mp := [200.0, 200.0]
 var mun := [40.0, 40.0]
 var tickets := [D.TICKETS, D.TICKETS]
@@ -184,7 +186,53 @@ func make_house(p: Vector3, size: Vector3) -> void:
 	mat.albedo_color = MapScript.HOUSE
 	mat.roughness = 0.9
 	body.get_child(1).material_override = mat
-	houses.append({"pos": Vector3(p.x, 0, p.z), "size": size, "body": body, "mat": mat, "sq": null, "door": Vector3.ZERO, "seen": false})
+	var h := {"pos": Vector3(p.x, 0, p.z), "size": size, "body": body, "mat": mat, "sq": null, "door": Vector3.ZERO, "seen": false}
+	houses.append(h)
+	props.append({"body": body, "pos": h.pos, "size": size, "hp": D.PROP_HP.house, "spots": [], "house": h})
+
+## جدار أو سياج: غطاء ينهدم.
+func wall(pos: Vector3, size: Vector3, c: Color, kind: String) -> void:
+	var before := cover_spots.size()
+	var body := block(pos, size, c, kind)
+	props.append({"body": body, "pos": Vector3(pos.x, 0, pos.z), "size": size, "hp": D.PROP_HP[kind], "spots": cover_spots.slice(before), "house": null})
+
+## الانفجار يضرب كل جدار أو بناية قريبة (المسافة لأقرب نقطة من حافتها).
+func blast_props(p: Vector3, r: float, dmg: float) -> void:
+	for pr in props.duplicate():
+		var hs: Vector3 = pr.size * 0.5
+		var lx := absf(p.x - pr.pos.x) - hs.x
+		var lz := absf(p.z - pr.pos.z) - hs.z
+		if Vector2(maxf(lx, 0.0), maxf(lz, 0.0)).length() < r:
+			pr.hp -= dmg
+			if pr.hp <= 0.0:
+				_destroy_prop(pr)
+
+func _destroy_prop(pr: Dictionary) -> void:
+	props.erase(pr)
+	for c in pr.spots:
+		if c.by != null and is_instance_valid(c.by):
+			c.by.cover = null
+		c.by = null
+		c.dead = true
+	pr.body.get_parent().remove_child(pr.body)
+	pr.body.queue_free()
+	fx.boom(pr.pos + Vector3(0, 0.5, 0), maxf(pr.size.x, pr.size.z) * 0.5 + 1.0)
+	var h = pr.house
+	if h != null:
+		houses.erase(h)
+		var sq = h.sq
+		if sq != null and sq.house == h:
+			# المتحصنين ينصابون ويطلعون من الأنقاض
+			for m in sq.members.duplicate():
+				m.damage(60.0, true)
+			if sq.alive():
+				sq.exit_house()
+		elif sq != null and sq.house_goal == h:
+			sq.house_goal = null
+		h.sq = null
+		# الأنقاض تبقى غطاء خفيف
+		block(Vector3(h.pos.x, 0.25, h.pos.z), Vector3(h.size.x * 0.85, 0.5, h.size.z * 0.85), Color(0.45, 0.42, 0.38), "light")
+	rebake = true
 
 func house_by_body(b):
 	for h in houses:
@@ -449,6 +497,7 @@ func fire_rocket(a, t, at: Dictionary) -> void:
 func _rocket_hit(t, p: Vector3, hit: bool, at: Dictionary, side: int) -> void:
 	var r: float = at.get("splash", 2.0)
 	fx.boom(p, r + 0.4)
+	blast_props(p, r, at.dmg * 0.6)
 	if hit and is_instance_valid(t) and not t.dead:
 		t.damage(at.dmg, true, true)
 	for sq in squads.duplicate():
@@ -465,6 +514,7 @@ func _rocket_hit(t, p: Vector3, hit: bool, at: Dictionary, side: int) -> void:
 func explode(p: Vector3, side: int) -> void:
 	fx.boom(p)
 	var r: float = D.NADE.radius
+	blast_props(p, r * 0.6, D.NADE.dmg)
 	for sq in squads.duplicate():
 		if sq.side == side:
 			continue

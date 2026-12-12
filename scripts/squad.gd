@@ -215,6 +215,8 @@ func tick(delta: float) -> void:
 	idle = 0.0 if mv else idle + delta
 	if not alive():
 		return
+	if house_goal != null and not house_goal in game.houses:
+		house_goal = null
 	if house_goal != null and not mv and Vector2(center().x - house_goal.door.x, center().z - house_goal.door.z).length() < 4.0:
 		_enter(house_goal)
 	var home: bool = center().distance_to(game.hq_pos[side]) < 17.0

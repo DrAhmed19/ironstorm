@@ -29,6 +29,9 @@ const NADE := {"mun": 25, "cd": 20.0, "reach": 18.0, "radius": 4.5, "dmg": 130.0
 ## مضاعف فرصة الإصابة لما الجندي ورا الغطاء
 const COVER := {"heavy": 0.3, "light": 0.6, "house": 0.3}
 
+## صمود الجدران والبنايات قدام الانفجارات (الرصاص ما يهدمها)
+const PROP_HP := {"heavy": 300.0, "light": 80.0, "house": 1200.0}
+
 const TICKETS := 500.0
 const MAX_SQUADS := 6
 const PROD_TIME := 7.0
