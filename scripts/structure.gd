@@ -122,7 +122,7 @@ func tick(delta: float) -> void:
 		fire_cd = randf_range(cd.x, cd.y)
 		game.shoot(self, target)
 
-func damage(v: float, explosive := false) -> void:
+func damage(v: float, explosive := false, _at := false) -> void:
 	if dead:
 		return
 	hp -= v * (1.0 if explosive else 0.25)

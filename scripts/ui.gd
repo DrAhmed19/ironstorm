@@ -125,22 +125,24 @@ func setup(g) -> void:
 	for key in D.BUILD:
 		var d: Dictionary = D.BUILD[key]
 		var cost := str(d.mp) + (" + %d ذخ" % d.mun if d.mun > 0 else "")
-		var b := _btn("%s\n%s" % [d.name, cost], Vector2(134, 82), _on_build.bind(key))
+		var b := _btn("", Vector2(134, 74), _on_build.bind(key))
+		b.set_meta("cost", cost)
 		b.add_theme_font_size_override("font_size", 18)
 		build_box.add_child(b)
 		build_btns[key] = b
-	_at(build_box, Vector2(1, 0), Vector2(-150, 142), Vector2(134, 262))
+	_at(build_box, Vector2(1, 0), Vector2(-150, 140), Vector2(134, 320))
 
 	var n := D.SQUADS.size()
 	for i in n:
 		var d: Dictionary = D.SQUADS[i]
-		var b := _btn("", Vector2(104, 108), _produce.bind(i))
-		b.add_theme_font_size_override("font_size", 17)
-		_at(b, Vector2(1, 1), Vector2(-120 - (n - 1 - i) * 110, -134), Vector2(104, 108))
+		var b := _btn("", Vector2(108, 84), _produce.bind(i))
+		b.add_theme_font_size_override("font_size", 16)
+		# صفّين: المشاة فوگ، الضد دروع والآليات جوه
+		_at(b, Vector2(1, 1), Vector2(-124 - (2 - i % 3) * 114, -214 + (i / 3) * 92), Vector2(108, 84))
 		prod_btns.append(b)
 	prod_bar = _bar(Color(1, 0.85, 0.3))
 	prod_bar.max_value = D.PROD_TIME
-	_at(prod_bar, Vector2(1, 1), Vector2(-120 - (n - 1) * 110, -20), Vector2(n * 110 - 6, 10))
+	_at(prod_bar, Vector2(1, 1), Vector2(-124 - 2 * 114, -24), Vector2(3 * 114 - 6, 10))
 
 	nade_b = _btn("", Vector2(120, 84), _nade)
 	nade_b.add_theme_font_size_override("font_size", 19)
@@ -218,7 +220,7 @@ func _produce(i: int) -> void:
 	if not game.request_squad(0, i):
 		var d: Dictionary = D.SQUADS[i]
 		if d.needs != "" and not game.has_struct(0, d.needs):
-			note("ابنِ ثكنة أول حتى تطلّع " + d.name)
+			note("ابنِ %s أول حتى تطلّع %s" % [D.BUILD[d.needs].name, d.name])
 		elif game.mun[0] < d.mun:
 			note("الذخيرة ما تكفي لـ" + d.name)
 		elif game.squad_count(0) >= D.MAX_SQUADS:
@@ -327,11 +329,14 @@ func _process(delta: float) -> void:
 		var d: Dictionary = D.SQUADS[i]
 		var locked: bool = d.needs != "" and not game.has_struct(0, d.needs)
 		var cost: String = str(d.cost) + (" + %d ذخ" % d.mun if d.mun > 0 else "")
-		prod_btns[i].text = "%s\n%s" % [d.name, "يحتاج ثكنة" if locked else cost]
+		var need_name: String = ("معمل" if d.needs == "factory" else D.BUILD[d.needs].name) if d.needs != "" else ""
+		prod_btns[i].text = "%s\n%s" % [d.name, "يحتاج " + need_name if locked else cost]
 		prod_btns[i].disabled = not game.can_request(0, i)
 	for key in build_btns:
 		var d: Dictionary = D.BUILD[key]
-		build_btns[key].disabled = game.mp[0] < d.mp or game.mun[0] < d.mun
+		var locked_b: bool = d.has("needs") and not game.has_struct(0, d.needs)
+		build_btns[key].text = "%s\n%s" % [d.name, "يحتاج ثكنة" if locked_b else build_btns[key].get_meta("cost")]
+		build_btns[key].disabled = locked_b or game.mp[0] < d.mp or game.mun[0] < d.mun
 	var sel = game.selected
 	back_b.visible = sel != null
 	out_b.visible = sel != null and sel.house != null

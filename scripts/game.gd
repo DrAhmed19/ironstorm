@@ -37,6 +37,7 @@ var col := [Color(0.25, 0.5, 1.0), Color(0.95, 0.25, 0.2)]
 var selected = null
 var next_id := 1
 var rebake := false
+var baking := false
 var fog_t := 0.0
 var demo_t := 0.0
 var mats := {}
@@ -229,6 +230,7 @@ func _bake() -> void:
 	nav_region.navigation_mesh = nm
 	nav_region.bake_navigation_mesh(false)
 	nav_map = get_world_3d().navigation_map
+	nav_region.bake_finished.connect(func(): baking = false)
 	while NavigationServer3D.map_get_iteration_id(nav_map) == 0:
 		await get_tree().physics_frame
 	await get_tree().physics_frame
@@ -306,6 +308,8 @@ func can_place(side: int, kind: String, p: Vector3) -> bool:
 	var d: Dictionary = D.BUILD[kind]
 	if mp[side] < d.mp or mun[side] < d.mun or absf(p.x) > 60.0 or absf(p.z) > 60.0:
 		return false
+	if d.has("needs") and not has_struct(side, d.needs):
+		return false
 	var near: bool = p.distance_to(hq_pos[side]) < 28.0
 	for pt in points:
 		if pt.owner == side and p.distance_to(pt.pos) < D.CAP_R + 5.0:
@@ -380,7 +384,8 @@ func find_target(sh):
 					var d: float = sh.position.distance_to(e.position)
 					if d < at.reach:
 						arm.append([d, e])
-		for b in structs:
+		# الدبابة تفضّل الجنود على المباني، فالمباني بس للآر بي جي هنا
+		for b in ([] if at.get("vs_inf", false) else structs):
 			if b.side != sh.side and b.kind != "sandbag":
 				var d: float = sh.position.distance_to(b.position) - b.radius()
 				if d < at.reach:
@@ -439,18 +444,23 @@ func fire_rocket(a, t, at: Dictionary) -> void:
 	if not hit:
 		to = t.position + Vector3(randf_range(-2.5, 2.5), 0.2, randf_range(-2.5, 2.5))
 	a.flash()
-	fx.rocket(a.muzzle(), to, _rocket_hit.bind(t, to, hit, at.dmg, a.side))
+	fx.rocket(a.muzzle(), to, _rocket_hit.bind(t, to, hit, at, a.side))
 
-func _rocket_hit(t, p: Vector3, hit: bool, dmg: float, side: int) -> void:
-	fx.boom(p, 2.2)
+func _rocket_hit(t, p: Vector3, hit: bool, at: Dictionary, side: int) -> void:
+	var r: float = at.get("splash", 2.0)
+	fx.boom(p, r + 0.4)
 	if hit and is_instance_valid(t) and not t.dead:
-		t.damage(dmg, true)
+		t.damage(at.dmg, true, true)
 	for sq in squads.duplicate():
 		if sq.side == side or sq.def.vehicle:
 			continue
+		var caught := false
 		for e in sq.members.duplicate():
-			if e != t and e.position.distance_to(p) < 2.0:
-				e.damage(45.0, true)
+			if e != t and e.position.distance_to(p) < r:
+				caught = true
+				e.damage(at.get("splash_dmg", 45.0), true)
+		if caught:
+			sq.add_sup(30.0)
 
 func explode(p: Vector3, side: int) -> void:
 	fx.boom(p)
@@ -499,9 +509,11 @@ func _physics_process(delta: float) -> void:
 		sq.tick(delta)
 	for s in structs.duplicate():
 		s.tick(delta)
-	if rebake:
+	# إعادة حساب طرق المشي بخيط ثاني حتى اللعبة ما تتقطع لما تبني أو تتهدم بناية
+	if rebake and not baking:
 		rebake = false
-		nav_region.bake_navigation_mesh(false)
+		baking = true
+		nav_region.bake_navigation_mesh(true)
 	_points(delta)
 	_economy(delta)
 	_fog(delta)

@@ -27,6 +27,8 @@ func _economy() -> void:
 		# يجمع فلوس للثكنة بدل ما يصرفها كلها على رماة
 		if g.squad_count(side) >= 2:
 			return
+	elif not g.has_struct(side, "factory") and g.squad_count(side) >= 4 and g.mp[side] >= D.BUILD.factory.mp and g.mun[side] >= D.BUILD.factory.mun:
+		_place("factory", g.rally(side), 10.0)
 	elif g.count_struct(side, "turret") < 2 and g.mp[side] >= 200.0 and g.mun[side] >= D.BUILD.turret.mun and randf() < 0.25:
 		var spots: Array = [g.rally(side)]
 		for p in g.points:
@@ -35,7 +37,7 @@ func _economy() -> void:
 		_place("turret", spots.pick_random(), 6.0)
 	var type := 0
 	if g.has_struct(side, "barracks"):
-		var have := [0, 0, 0, 0, 0]
+		var have := [0, 0, 0, 0, 0, 0]
 		for sq in g.squads:
 			if sq.side == side:
 				have[sq.type] += 1
@@ -44,6 +46,8 @@ func _economy() -> void:
 			type = 3
 		elif have[1] == 0:
 			type = 1
+		elif have[5] == 0 and g.has_struct(side, "factory") and g.mun[side] >= D.SQUADS[5].mun:
+			type = 5
 		elif have[4] == 0 and g.mun[side] >= D.SQUADS[4].mun + 20:
 			type = 4
 		else:
