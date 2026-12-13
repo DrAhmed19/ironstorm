@@ -64,19 +64,26 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 	sk.add_child(g)
 	return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand")]
 
-## السلاح يمتد من اليد اليمنى باتجاه اليسرى، فيطلع صحيح بكل الحركات (وقوف، رمي، جلوس).
+## مسكة البندقية: وضعها بالنسبة لعظمة اليد اليمنى، محسوب من حركة الرمي (اليدين الثنتين على السلاح).
+## بكل حركات التصويب المسافة بين اليدين ثابتة، فالبندقية تبقى مثبتة باليد مثل الحقيقي.
+const GRIP := Transform3D(Basis(Vector3(0.0673337, 0.261946, -0.962731), Vector3(0.997652, -0.029845, 0.0616557),
+	Vector3(-0.0125824, -0.964621, -0.26334)), Vector3(-0.0395713, -0.00431073, -0.00394051))
+
 static func aim_gun(sk: Skeleton3D, g: Node3D, rh: int, lh: int) -> void:
-	if rh < 0 or lh < 0:
+	if rh < 0:
 		return
-	var a := sk.get_bone_global_pose(rh).origin
-	var b := sk.get_bone_global_pose(lh).origin
-	var d := b - a
+	var hand := sk.get_bone_global_pose(rh)
+	if g.has_meta("grip"):
+		g.transform = hand * GRIP
+		return
+	# العصا البسيطة (إذا ماكو بندقية حقيقية): من اليد اليمنى باتجاه اليسرى
+	if lh < 0:
+		return
+	var d := sk.get_bone_global_pose(lh).origin - hand.origin
 	if d.length() < 0.01:
 		return
 	d = d.normalized()
-	# البندقية الحقيقية أصلها المقبض فتنحط باليد، والعصا من نصها
-	var at: Vector3 = a + Vector3(0, -0.04, 0) if g.has_meta("grip") else a + d * 0.3
-	g.transform = Transform3D(Basis.looking_at(d, Vector3.UP), at)
+	g.transform = Transform3D(Basis.looking_at(d, Vector3.UP), hand.origin + d * 0.3)
 
 
 ## لون اللبس: نشيل ألوان Swat الزرگة ونخلي اللبس رمادي، وبعدين نصبغه:

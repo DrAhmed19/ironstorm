@@ -54,6 +54,8 @@ func _ready() -> void:
 	var surv := _btn("الصمود  (قريباً)", func(): pass)
 	surv.disabled = true
 	v.add_child(surv)
+	# المختبر: نجرب بيه الجندي (حركات، سلاح، أصوات، مؤثرات) قبل المعركة
+	v.add_child(_btn("المختبر", func(): get_tree().change_scene_to_file("res://scenes/lab.tscn")))
 	var ver := Label.new()
 	ver.text = "الإصدار " + str(ProjectSettings.get_setting("application/config/version"))
 	ver.add_theme_font_size_override("font_size", 18)
