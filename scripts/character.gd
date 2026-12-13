@@ -92,11 +92,49 @@ static func _strip_drift(a: Animation) -> void:
 		return
 
 ## نسخة من الجندي بلون الجيش، وسلاح بإيده اليمنى. يرجّع [المجسم، مشغّل الحركات].
+## أجسام الجنود: Swat للقوات العراقية، وLeonard (ملابس عادية بدون درع) لداعش
+const BODIES := {"swat": ROOT + "character/Swat.fbx", "insurgent": ROOT + "character/Leonard.fbx"}
+static var _bodies := {}
+
+## بادئة أسماء العظام لهالهيكل (mixamorig_ أو mixamorig9_ ...)
+static func prefix(sk: Skeleton3D) -> String:
+	var h := sk.get_bone_name(0)
+	return h.substr(0, h.find("Hips")) if h.find("Hips") >= 0 else "mixamorig_"
+
+static var _libs := {}
+
+## نسخة من مكتبة الحركات مسارات عظامها بالبادئة المطلوبة
+static func lib_for(pre: String) -> AnimationLibrary:
+	if pre == "mixamorig_":
+		return _lib
+	if not _libs.has(pre):
+		var L := AnimationLibrary.new()
+		for k in _lib.get_animation_list():
+			var a: Animation = _lib.get_animation(k).duplicate(true)
+			for t in a.get_track_count():
+				a.track_set_path(t, NodePath(str(a.track_get_path(t)).replace(":mixamorig_", ":" + pre)))
+			L.add_animation(k, a)
+		_libs[pre] = L
+	return _libs[pre]
+
+static func body_for(side: int) -> String:
+	return "insurgent" if side == 1 and ResourceLoader.exists(BODIES.insurgent) else "swat"
+
 static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
-	var n: Node3D = _scene.instantiate()
+	var body := body_for(side)
+	if not _bodies.has(body):
+		_bodies[body] = _scene if body == "swat" else load(BODIES[body])
+	var n: Node3D = (_bodies[body] as PackedScene).instantiate()
+	# ميكسامو يسمّي عظام كل شخصية ببادئة مختلفة (mixamorig9_)، فنعطيها نسخة من الحركات بنفس البادئة
+	var sk0: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
+	var pre := prefix(sk0)
+	if body == "insurgent":
+		_dress_insurgent(n, sk0)
 	var ap: AnimationPlayer = n.find_children("*", "AnimationPlayer", true, false)[0]
-	ap.add_animation_library("s", _lib)
+	ap.add_animation_library("s", lib_for(pre))
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		if body != "swat":
+			break
 		for s in mi.mesh.get_surface_count():
 			mi.set_surface_override_material(s, _tinted(mi.mesh.surface_get_material(s), team, side))
 	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
@@ -108,7 +146,7 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 		if stick_only:
 			w = {"fore": Vector3(0, 0.04, -0.30), "muzzle": Vector3(0, 0, -0.54), "lift": Vector3.ZERO}
 		sk.add_child(g)
-		GunRig.calibrate(sk, _lib.get_animation("fire"))
+		GunRig.calibrate(sk, lib_for(pre).get_animation("fire"))
 		var rig = GunRig.new()
 		rig.name = "GunRig"
 		sk.add_child(rig)
@@ -129,7 +167,7 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 			rig.back_off = BACK_RPG
 			extra = {"node": rn, "fore": rw.fore, "muzzle": rw.muzzle, "lift": rw.lift, "head": head,
 				"rifle": g, "rifle_fore": w.fore, "rifle_muzzle": w.muzzle}
-		return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand"), w.muzzle, rig, extra]
+		return [n, ap, sk, g, sk.find_bone(pre + "RightHand"), sk.find_bone(pre + "LeftHand"), w.muzzle, rig, extra]
 	# بندقية حقيقية إذا موجودة، وإلا عصا بسيطة
 	var g: Node3D = Assets.rifle(side, kind)
 	if g != null:
@@ -141,7 +179,7 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 	if kind == "rpg":
 		g.set_meta("shoulder", true)
 	sk.add_child(g)
-	return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand"), _tip(g), null, null]
+	return [n, ap, sk, g, sk.find_bone(pre + "RightHand"), sk.find_bone(pre + "LeftHand"), _tip(g), null, null]
 
 ## الأسلحة الحقيقية (من المكتبة): ملف GLB بحجمه الحقيقي + نقاط المقبض والواقية والفوهة (points.json).
 ## نحسب لكل سلاح تحويل يخلي المقبض بالأصل والسبطانة على -Z (نفس العصا المعيارية).
@@ -276,11 +314,26 @@ void fragment() {
 """
 static var _shader: Shader
 
+## سكن لكل جيش (مسوّى من أطلس Swat: القماش انصبغ بنقشة، والظلال باقية). إذا موجود يتبدل بدال الصبغ.
+const SKINS := "res://private/mixamo/character/skins/"
+static var skin_names := ["golden", "golden"]
+
 static func _tinted(m: Material, team: Color, side: int) -> Material:
-	var key := "%d|%d" % [side, m.get_instance_id()]
+	var key := "%d|%d|%s" % [side, m.get_instance_id(), skin_names[side]]
 	if not _mats.has(key):
 		var base := m as BaseMaterial3D
 		if base == null or base.albedo_texture == null:
+			_mats[key] = m
+			return m
+		var sp := SKINS + str(skin_names[side]) + ".png"
+		if base.albedo_texture.resource_path.get_file().begins_with("Swat_0") and ResourceLoader.exists(sp):
+			var nm := base.duplicate() as BaseMaterial3D
+			nm.albedo_texture = load(sp)
+			nm.roughness = 0.85
+			_mats[key] = nm
+			return nm
+		if ResourceLoader.exists(sp):
+			# الوجه وباقي القطع: بلونها الأصلي، بدون صبغ
 			_mats[key] = m
 			return m
 		if _shader == null:
@@ -332,3 +385,85 @@ static func flash_mesh() -> Mesh:
 	st.set_material(m)
 	_flash = st.commit()
 	return _flash
+
+
+## داعش: قميص غامق، بنطرون زيتوني، بسطال غامق، لثام وشماغ على الراس، وجعبة قماش على الصدر
+const INS_TINT := {"Sweater": [Vector3(0.22, 0.22, 0.21), 0.9], "Collar": [Vector3(0.2, 0.2, 0.19), 0.9],
+	"Pants": [Vector3(0.42, 0.44, 0.33), 2.4], "Shoes": [Vector3(0.25, 0.22, 0.18), 0.8]}
+static var _ins_mats := {}
+
+static func _dress_insurgent(n: Node3D, sk: Skeleton3D) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var key := ""
+		for k in INS_TINT:
+			if k in mi.name:
+				key = k
+		if "Hair" in mi.name or "Eyelashes" in mi.name:
+			mi.visible = false
+			continue
+		if key == "":
+			continue
+		if not _ins_mats.has(key):
+			var base := mi.mesh.surface_get_material(0) as BaseMaterial3D
+			if _shader == null:
+				_shader = Shader.new()
+				_shader.code = UNIFORM
+			var sm := ShaderMaterial.new()
+			sm.shader = _shader
+			if base != null and base.albedo_texture != null:
+				sm.set_shader_parameter("tex", base.albedo_texture)
+			sm.set_shader_parameter("tint", INS_TINT[key][0] * 2.2)
+			sm.set_shader_parameter("bright", INS_TINT[key][1])
+			_ins_mats[key] = sm
+		for s in mi.mesh.get_surface_count():
+			mi.set_surface_override_material(s, _ins_mats[key])
+	_gear(sk)
+
+## الشماغ واللثام والجعبة: قطع بسيطة مربوطة بعظام الراس والصدر
+static var _gear_meshes := {}
+
+static func _gear(sk: Skeleton3D) -> void:
+	if _gear_meshes.is_empty():
+		var cloth := StandardMaterial3D.new()
+		cloth.albedo_color = Color(0.12, 0.12, 0.12)
+		cloth.roughness = 1.0
+		var rig := StandardMaterial3D.new()
+		rig.albedo_color = Color(0.42, 0.4, 0.3)
+		rig.roughness = 1.0
+		var wrap := SphereMesh.new()
+		wrap.radius = 0.115
+		wrap.height = 0.2
+		wrap.material = cloth
+		var mask := CylinderMesh.new()
+		mask.top_radius = 0.085
+		mask.bottom_radius = 0.1
+		mask.height = 0.14
+		mask.material = cloth
+		var pouches := BoxMesh.new()
+		pouches.size = Vector3(0.3, 0.13, 0.07)
+		pouches.material = rig
+		var strap := BoxMesh.new()
+		strap.size = Vector3(0.045, 0.5, 0.012)
+		strap.material = rig
+		_gear_meshes = {"wrap": wrap, "mask": mask, "pouches": pouches, "strap": strap}
+	var head := BoneAttachment3D.new()
+	head.bone_name = prefix(sk) + "Head"
+	sk.add_child(head)
+	_part(head, "wrap", Vector3(0, 0.185, -0.01), Vector3.ZERO, Vector3(1.0, 0.75, 1.12))
+	_part(head, "mask", Vector3(0, 0.035, 0.03), Vector3(-0.1, 0, 0), Vector3(1.1, 0.78, 1.38))
+	var chest := BoneAttachment3D.new()
+	chest.bone_name = prefix(sk) + "Spine1"
+	sk.add_child(chest)
+	_part(chest, "pouches", Vector3(0, -0.02, 0.12), Vector3.ZERO, Vector3.ONE)
+	_part(chest, "strap", Vector3(0.09, 0.15, 0.085), Vector3(0.12, 0, 0.15), Vector3.ONE)
+	_part(chest, "strap", Vector3(-0.09, 0.15, 0.085), Vector3(0.12, 0, -0.15), Vector3.ONE)
+	_part(chest, "strap", Vector3(0, 0.12, -0.115), Vector3(0, 0, 0.6), Vector3.ONE)
+	_part(chest, "strap", Vector3(0, 0.12, -0.115), Vector3(0, 0, -0.6), Vector3.ONE)
+
+static func _part(parent: Node3D, id: String, pos: Vector3, rot: Vector3, scl: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _gear_meshes[id]
+	mi.position = pos
+	mi.rotation = rot
+	mi.scale = scl
+	parent.add_child(mi)

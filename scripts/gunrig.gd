@@ -14,9 +14,9 @@ var ik_w := 1.0
 ## جسم الجندي (وجهه على +Z): نصحح اتجاه السلاح الأفقي حتى يأشّر لگدام مثل ما الجندي مصوّب
 var body: Node3D
 
-static var socket_r := Transform3D()
-static var socket_l := Transform3D()
-static var calibrated := false
+## نقاط التثبيت لكل نوع هيكل (أجسام مختلفة = أطوال مختلفة)
+static var sockets := {}
+var key := "mixamorig_"
 
 var rh := -1
 var lh := -1
@@ -33,18 +33,24 @@ var lift := Vector3.ZERO
 var back: Node3D
 var back_off := Transform3D()
 
+static func _pre(sk: Skeleton3D) -> String:
+	var h := sk.get_bone_name(0)
+	return h.substr(0, h.find("Hips")) if h.find("Hips") >= 0 else "mixamorig_"
+
 func setup(sk: Skeleton3D, g: Node3D, fore_pt: Vector3) -> void:
+	var P := _pre(sk)
+	key = P
 	gun = g
 	fore = fore_pt
-	rh = sk.find_bone("mixamorig_RightHand")
-	lh = sk.find_bone("mixamorig_LeftHand")
-	la = sk.find_bone("mixamorig_LeftArm")
-	lf = sk.find_bone("mixamorig_LeftForeArm")
-	lm = sk.find_bone("mixamorig_LeftHandMiddle1")
-	ra = sk.find_bone("mixamorig_RightArm")
-	rf = sk.find_bone("mixamorig_RightForeArm")
-	rm = sk.find_bone("mixamorig_RightHandMiddle1")
-	sp = sk.find_bone("mixamorig_Spine2")
+	rh = sk.find_bone(P + "RightHand")
+	lh = sk.find_bone(P + "LeftHand")
+	la = sk.find_bone(P + "LeftArm")
+	lf = sk.find_bone(P + "LeftForeArm")
+	lm = sk.find_bone(P + "LeftHandMiddle1")
+	ra = sk.find_bone(P + "RightArm")
+	rf = sk.find_bone(P + "RightForeArm")
+	rm = sk.find_bone(P + "RightHandMiddle1")
+	sp = sk.find_bone(P + "Spine2")
 
 func _process_modification() -> void:
 	var sk := get_skeleton()
@@ -57,9 +63,9 @@ func _process_modification() -> void:
 	var hand: Transform3D = sk.get_bone_global_pose(rh)
 	var t: Transform3D
 	if mode == 2:
-		t = sk.get_bone_global_pose(lh) * socket_l
+		t = sk.get_bone_global_pose(lh) * sockets[key][1]
 	else:
-		t = hand * socket_r
+		t = hand * sockets[key][0]
 	if mode == 0 and body != null:
 		# تصحيح التصويب: السبطانة تأشّر باتجاه وجه الجندي (أفقياً)، ونحافظ على ميلانها لفوگ وجوه
 		var fw: Vector3 = -t.basis.z
@@ -117,15 +123,15 @@ func _arm_ik(sk: Skeleton3D, b_up: int, b_fo: int, b_ha: int, b_mid: int, palm_t
 ## حساب نقطة التثبيت مرة وحدة: من آخر صورة لحركة الرمي (وضعية تصويب)، المقبض بكف اليمنى،
 ## والعصا المعيارية (واقيتها على 30 سم لگدام و4 سم فوگ) تأشّر لكف اليسرى.
 static func calibrate(sk: Skeleton3D, anim: Animation) -> void:
-	if calibrated:
+	var P := _pre(sk)
+	if sockets.has(P):
 		return
-	calibrated = true
 	var t := anim.length
 	var g := _pose_at(sk, anim, t)
-	var rh_i := sk.find_bone("mixamorig_RightHand")
-	var lh_i := sk.find_bone("mixamorig_LeftHand")
-	var pr := _palm(sk, g, rh_i, "mixamorig_RightHandMiddle1")
-	var pl := _palm(sk, g, lh_i, "mixamorig_LeftHandMiddle1")
+	var rh_i := sk.find_bone(P + "RightHand")
+	var lh_i := sk.find_bone(P + "LeftHand")
+	var pr := _palm(sk, g, rh_i, P + "RightHandMiddle1")
+	var pl := _palm(sk, g, lh_i, P + "LeftHandMiddle1")
 	var stick_fore := Vector3(0, 0.04, -0.30)
 	var dir := (pl - pr).normalized()
 	var b := Basis.looking_at(dir, Vector3.UP)
@@ -133,8 +139,7 @@ static func calibrate(sk: Skeleton3D, anim: Animation) -> void:
 	var elev := atan2(stick_fore.y, -stick_fore.z)
 	b = Basis(b.x, -elev) * b
 	var aim := Transform3D(b, pr)
-	socket_r = g[rh_i].affine_inverse() * aim
-	socket_l = g[lh_i].affine_inverse() * aim
+	sockets[P] = [g[rh_i].affine_inverse() * aim, g[lh_i].affine_inverse() * aim]
 
 static func _palm(sk: Skeleton3D, g: Array, hand: int, mid_name: String) -> Vector3:
 	var m := sk.find_bone(mid_name)
