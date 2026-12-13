@@ -563,7 +563,11 @@ func fire_rocket(a, t, at: Dictionary) -> void:
 		to = t.position + Vector3(randf_range(-2.5, 2.5), 0.2, randf_range(-2.5, 2.5))
 	a.flash()
 	fx.sound("cannon" if a.vehicle else "rpg", a.position, 0.0 if a.vehicle else -3.0)
-	fx.rocket(a.muzzle(), to, _rocket_hit.bind(t, to, hit, at, a.side))
+	var proj: Node3D = a.rocket_proj() if a.has_method("rocket_proj") else null
+	if proj != null:
+		# اللهب ورا القاذف (backblast)
+		fx.boom(a.backblast(), 1.3)
+	fx.rocket(a.muzzle(), to, _rocket_hit.bind(t, to, hit, at, a.side), proj)
 
 func _rocket_hit(t, p: Vector3, hit: bool, at: Dictionary, side: int) -> void:
 	var r: float = at.get("splash", 2.0)
@@ -624,7 +628,7 @@ func end_game(winner: int, why := "") -> void:
 # ---------------------------------------------------------------- معركة التجربة
 
 const TEST_MINE := [[0, Vector3(-7, 0, -4)], [1, Vector3(-8, 0, 2)], [3, Vector3(-10, 0, -7)]]
-const TEST_FOE := [[0, Vector3(7, 0, 6)], [2, Vector3(11, 0, 1)]]
+const TEST_FOE := [[0, Vector3(7, 0, 6)], [2, Vector3(11, 0, 1)], [4, Vector3(14, 0, 9)]]
 
 func _test_setup() -> void:
 	mp = [2000.0, 0.0]

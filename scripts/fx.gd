@@ -69,17 +69,20 @@ func boom(p: Vector3, r := 4.5) -> void:
 		sound("boom", p, 2.0 if r > 4.0 else -2.0)
 
 ## صاروخ آر بي جي: يطير خط مستقيم، ولما يوصل ينادي cb.
-func rocket(a: Vector3, b: Vector3, cb: Callable) -> void:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.14, 0.14, 0.6)
-	mi.mesh = bm
-	mi.material_override = game.smat(Color(1.0, 0.55, 0.15), true)
+func rocket(a: Vector3, b: Vector3, cb: Callable, proj: Node3D = null) -> void:
+	var mi: Node3D = proj
+	if mi == null:
+		var bx := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.14, 0.14, 0.6)
+		bx.mesh = bm
+		bx.material_override = game.smat(Color(1.0, 0.55, 0.15), true)
+		mi = bx
 	game.add_child(mi)
 	mi.position = a
 	if a.distance_to(b) > 0.1:
 		mi.look_at_from_position(a, b, Vector3.UP)
-	rockets.append({"a": a, "b": b, "t": 0.0, "dur": maxf(0.15, a.distance_to(b) / 45.0), "mi": mi, "cb": cb})
+	rockets.append({"a": a, "b": b, "t": 0.0, "dur": maxf(0.12, a.distance_to(b) / 75.0), "mi": mi, "cb": cb})
 
 func grenade(a: Vector3, b: Vector3, side: int) -> void:
 	var mi := MeshInstance3D.new()

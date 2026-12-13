@@ -77,7 +77,7 @@ func _process(delta: float) -> void:
 			var sk: Skeleton3D = who.rig[0]
 			var hips: Vector3 = sk.global_transform * sk.get_bone_global_pose(0).origin
 			print("  dead=%s vis=%s hips=%s mark=%s disc=%s" % [who.dead, who.is_visible_in_tree(), hips, who.mark.visible, who.disc.visible])
-		print("SHOT %03d %s pose=%s mag=%d tgt=%s mv=%s pin=%s" % [n, who.anim_now, who.pose, who.mag, who.target != null, who.is_moving(), who.sq.pinned()])
+		print("SHOT %03d %s pose=%s mag=%d tgt=%s mv=%s pin=%s arm=%s rt=%.1f" % [n, who.anim_now, who.pose, who.mag, who.target != null, who.is_moving(), who.sq.pinned(), who.arm, who.rocket_t])
 	n += 1
 	if n >= maxn:
 		get_tree().quit()

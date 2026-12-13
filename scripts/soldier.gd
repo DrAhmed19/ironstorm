@@ -56,6 +56,13 @@ var last_from := Vector3.ZERO
 var tip := Vector3(0, 0, -0.4)
 var disc: MeshInstance3D
 var nade_at = null
+## فرقة الآر بي جي: «rifle» أو «rpg» بالإيد، وتعشيق الصاروخ
+var arm := "rifle"
+var rpg = null
+var rocket_t := 0.0
+var no_armor_t := 0.0
+var swap_t := 0.0
+var reload_dur := 2.6
 var nade_t := 0.0
 
 func setup(g, s) -> void:
@@ -73,6 +80,7 @@ func setup(g, s) -> void:
 		anim = r[1]
 		rig = r.slice(2)
 		tip = rig[4]
+		rpg = r[8]
 		if rig[1] is MeshInstance3D:
 			rig[1].material_override = g.smat(Color(0.08, 0.08, 0.08))
 		_play("idle")
@@ -366,7 +374,7 @@ func _choose_anim(delta: float) -> void:
 	var pre: String = {"stand": "", "crouch": "c", "prone": "p"}[pose]
 	if reload_t > 0.0:
 		var rn: String = pre + "reload"
-		_play(rn, Char.length(rn) / D.RELOAD)
+		_play(rn, Char.length(rn) / reload_dur)
 	elif fire_t > 0.0 and anim_now in ["fire", "cfire", "pfire"]:
 		pass
 	elif pose == "prone":
@@ -401,10 +409,82 @@ func _shot_anim() -> void:
 	_play(n, sp, true, 0.08)
 
 func _start_reload() -> void:
+	reload_dur = D.RELOAD
 	reload_t = D.RELOAD
 	mag = int(sq.def.get("mag", 8))
 	if visible:
 		game.fx.sound("reload", position, -10.0)
+
+## الآر بي جي: يطلّعه بس لما يشوف آلية أو مبنى، ويرمي، ويعشّق صاروخ جديد بوقت حقيقي
+func _rpg_tick(delta: float, armored_t: bool) -> void:
+	if not armored_t:
+		return
+	no_armor_t = 0.0
+	if arm == "rifle":
+		if swap_t <= 0.0 and reload_t <= 0.0 and not is_moving() and not act_lock:
+			_swap_to("rpg")
+		return
+	var tdv: Vector3 = target.position - position
+	var facing: bool = absf(angle_difference(rotation.y, atan2(tdv.x, tdv.z))) < 0.3
+	if rocket_t <= 0.0 and swap_t <= 0.0 and facing and not act_lock and not is_moving() and rocket_cd <= 0.0:
+		rocket_cd = 0.5
+		game.fire_rocket(self, target, sq.def.at)
+		if rpg.head != null:
+			rpg.head.visible = false
+		rocket_t = D.RPG_RELOAD
+		# يعشّق صاروخ جديد: نفس حركة التعبئة بس أبطأ
+		reload_dur = D.RPG_RELOAD
+		reload_t = D.RPG_RELOAD
+		if visible:
+			game.fx.sound("reload", position, -12.0)
+
+func _rpg_idle(delta: float) -> void:
+	swap_t -= delta
+	if rocket_t > 0.0:
+		rocket_t -= delta
+		if rocket_t <= 0.0 and rpg.head != null:
+			rpg.head.visible = true
+	if arm == "rpg":
+		no_armor_t += delta
+		if no_armor_t > 3.0 and rocket_t <= 0.0 and swap_t <= 0.0 and not act_lock:
+			_swap_to("rifle")
+
+func _swap_to(w: String) -> void:
+	arm = w
+	swap_t = D.SWAP
+	no_armor_t = 0.0
+	var gr = rig[5]
+	if w == "rpg":
+		gr.swap(rpg.node, rpg.fore, rpg.lift, rpg.rifle, Char.BACK_RIFLE)
+		rig[1] = rpg.node
+		tip = rpg.muzzle
+	else:
+		gr.swap(rpg.rifle, rpg.rifle_fore, Vector3.ZERO, rpg.node, Char.BACK_RPG)
+		rig[1] = rpg.rifle
+		tip = rpg.rifle_muzzle
+	flash_mi.get_parent().remove_child(flash_mi)
+	rig[1].add_child(flash_mi)
+	flash_mi.position = tip
+	# حركة قصيرة وهو يبدّل (الإيد اليسرى تترك لحظة)
+	act_t = D.SWAP
+	act_lock = true
+	reload_dur = D.SWAP
+	if visible:
+		game.fx.sound("reload", position, -14.0)
+
+func backblast() -> Vector3:
+	return (rig[1] as Node3D).global_transform * Vector3(0, 0, 0.75)
+
+## قذيفة الآر بي جي اللي تطير: نسخة من رأس الصاروخ اللي على القاذف
+func rocket_proj() -> Node3D:
+	if rpg == null or rpg.head == null:
+		return null
+	var h := Node3D.new()
+	var m: Node3D = rpg.head.duplicate()
+	m.visible = true
+	m.transform = Transform3D(m.transform.basis, m.transform.origin - rpg.muzzle)
+	h.add_child(m)
+	return h
 
 func weapon() -> Dictionary:
 	return sq.def
@@ -546,7 +626,9 @@ func tick(delta: float) -> void:
 		var at = sq.def.get("at")
 		var armored_t: bool = game.armored(target)
 		rocket_cd -= delta
-		if at != null and (armored_t or at.get("vs_inf", false)):
+		if rpg != null:
+			_rpg_tick(delta, armored_t)
+		elif at != null and (armored_t or at.get("vs_inf", false)):
 			# الجندي لازم يوگف حتى يرمي الصاروخ، الدبابة ترمي وهي ماشية
 			if rocket_cd <= 0.0 and (vehicle or not is_moving()):
 				rocket_cd = randf_range(at.cd.x, at.cd.y) * (1.5 if sq.pinned() else 1.0)
@@ -555,7 +637,7 @@ func tick(delta: float) -> void:
 		var tdv: Vector3 = target.position - position
 		var facing: bool = vehicle or absf(angle_difference(rotation.y, atan2(tdv.x, tdv.z))) < 0.35
 		var free: bool = vehicle or (reload_t <= 0.0 and not act_lock and nade_at == null)
-		if not armored_t and can and fire_cd <= 0.0 and facing and free:
+		if not armored_t and can and fire_cd <= 0.0 and facing and free and arm == "rifle" and swap_t <= 0.0:
 			var cd: Vector2 = sq.def.cd
 			fire_cd = randf_range(cd.x, cd.y) * (1.6 if sq.pinned() else 1.0)
 			if engaged_t <= 0.0 and randf() < 0.25:
@@ -573,6 +655,8 @@ func tick(delta: float) -> void:
 			flash_mi.visible = false
 	fire_t -= delta
 	engaged_t -= delta
+	if rpg != null:
+		_rpg_idle(delta)
 	# بدون هدف ومخزنه ناقص: يعبّي على راحته
 	if target == null and anim != null and reload_t <= 0.0 and mag < int(sq.def.get("mag", 8)) / 2 and not is_moving():
 		_start_reload()

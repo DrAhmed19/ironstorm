@@ -100,20 +100,13 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 		for s in mi.mesh.get_surface_count():
 			mi.set_surface_override_material(s, _tinted(mi.mesh.surface_get_material(s), team, side))
 	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
-	var wid := "rpg7" if kind == "rpg" else ("m4" if side == 0 else "ak47")
+	var wid := "m4" if side == 0 else "ak47"
 	if weapon_ok(wid):
 		# الطريقة الجديدة: سلاح بحجمه الحقيقي ونقاطه، مثبّت بالإيد اليمنى، واليسرى بالـIK
 		var w: Dictionary = _wdefs[wid]
-		var g := Node3D.new()
-		g.name = "Gun"
+		var g := _weapon_node(wid)
 		if stick_only:
-			# العصا المعيارية للفحص: مقبض أحمر، واقية خضرا، فوهة زرگة
-			g.add_child(_stick())
-			w = {"fore": Vector3(0, 0.04, -0.30), "muzzle": Vector3(0, 0, -0.54)}
-		else:
-			var model: Node3D = (load(WPN + wid + ".glb") as PackedScene).instantiate()
-			model.transform = w.align
-			g.add_child(model)
+			w = {"fore": Vector3(0, 0.04, -0.30), "muzzle": Vector3(0, 0, -0.54), "lift": Vector3.ZERO}
 		sk.add_child(g)
 		GunRig.calibrate(sk, _lib.get_animation("fire"))
 		var rig = GunRig.new()
@@ -121,7 +114,22 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 		sk.add_child(rig)
 		rig.setup(sk, g, w.fore)
 		rig.body = n
-		return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand"), w.muzzle, rig]
+		# فرقة الآر بي جي: بندقية بالإيد، والآر بي جي وصاروخه على الظهر لحد ما تبين آلية
+		var extra = null
+		if kind == "rpg" and weapon_ok("rpg7"):
+			var rw: Dictionary = _wdefs["rpg7"]
+			var rn := _weapon_node("rpg7")
+			var head: Node3D = null
+			if ResourceLoader.exists(WPN + "rpg7_rocket.glb"):
+				head = (load(WPN + "rpg7_rocket.glb") as PackedScene).instantiate()
+				head.transform = rw.align
+				rn.add_child(head)
+			sk.add_child(rn)
+			rig.back = rn
+			rig.back_off = BACK_RPG
+			extra = {"node": rn, "fore": rw.fore, "muzzle": rw.muzzle, "lift": rw.lift, "head": head,
+				"rifle": g, "rifle_fore": w.fore, "rifle_muzzle": w.muzzle}
+		return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand"), w.muzzle, rig, extra]
 	# بندقية حقيقية إذا موجودة، وإلا عصا بسيطة
 	var g: Node3D = Assets.rifle(side, kind)
 	if g != null:
@@ -133,7 +141,7 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 	if kind == "rpg":
 		g.set_meta("shoulder", true)
 	sk.add_child(g)
-	return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand"), _tip(g), null]
+	return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand"), _tip(g), null, null]
 
 ## الأسلحة الحقيقية (من المكتبة): ملف GLB بحجمه الحقيقي + نقاط المقبض والواقية والفوهة (points.json).
 ## نحسب لكل سلاح تحويل يخلي المقبض بالأصل والسبطانة على -Z (نفس العصا المعيارية).
@@ -141,6 +149,20 @@ const GunRig := preload("res://scripts/gunrig.gd")
 const WPN := "res://private/packs/wpn/"
 static var _wdefs := {}
 static var stick_only := false
+## مكان السلاح على الظهر (بإحداثيات عظمة Spine2): مايل من الكتف للخصر
+static var BACK_RPG := Transform3D(Basis(Vector3.FORWARD, deg_to_rad(35.0)) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.05, -0.05, -0.2))
+static var BACK_RIFLE := Transform3D(Basis(Vector3.FORWARD, deg_to_rad(-35.0)) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(-0.05, -0.15, -0.17))
+
+static func _weapon_node(id: String) -> Node3D:
+	var g := Node3D.new()
+	g.name = "Gun_" + id
+	if stick_only:
+		g.add_child(_stick())
+		return g
+	var model: Node3D = (load(WPN + id + ".glb") as PackedScene).instantiate()
+	model.transform = _wdefs[id].align
+	g.add_child(model)
+	return g
 
 static func _stick() -> Node3D:
 	var h := Node3D.new()
@@ -177,7 +199,8 @@ static func weapon_ok(id: String) -> bool:
 	var f := Vector3(0, 0, signf(mp.z - gp.z))
 	var mb := Basis.looking_at(f, Vector3.UP)
 	var to_canon := Transform3D(mb, gp).affine_inverse()
-	_wdefs[id] = {"align": to_canon, "fore": to_canon * fp, "muzzle": to_canon * mp}
+	var lf: Array = d.get("lift", [0, 0, 0])
+	_wdefs[id] = {"align": to_canon, "fore": to_canon * fp, "muzzle": to_canon * mp, "lift": Vector3(lf[0], lf[1], lf[2])}
 	return true
 
 ## فوهة السلاح بإحداثيات السلاح: أبعد نقطة لگدام (-Z) من كل مجسماته.
