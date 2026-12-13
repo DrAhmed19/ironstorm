@@ -93,7 +93,7 @@ static func _strip_drift(a: Animation) -> void:
 
 ## نسخة من الجندي بلون الجيش، وسلاح بإيده اليمنى. يرجّع [المجسم، مشغّل الحركات].
 ## أجسام الجنود: Swat للقوات العراقية، وLeonard (ملابس عادية بدون درع) لداعش
-const BODIES := {"swat": ROOT + "character/Swat.fbx", "insurgent": ROOT + "character/Leonard.fbx"}
+const BODIES := {"swat": ROOT + "character/Swat.fbx", "insurgent": ROOT + "character/Leonard.fbx", "ins2": ROOT + "character/Insurgent_mesh.res"}
 static var _bodies := {}
 
 ## بادئة أسماء العظام لهالهيكل (mixamorig_ أو mixamorig9_ ...)
@@ -117,16 +117,27 @@ static func lib_for(pre: String) -> AnimationLibrary:
 		_libs[pre] = L
 	return _libs[pre]
 
+## جسم جديد (موديل المستخدم) مربوط بهيكل Leonard: نشيل لبس Leonard ونحط الموديل بداله
+static func _swap_body(sk: Skeleton3D) -> void:
+	for mi in sk.find_children("*", "MeshInstance3D", false, false):
+		mi.free()
+	var mi := MeshInstance3D.new(); mi.name = "Insurgent"
+	mi.mesh = load(BODIES.ins2); mi.skin = load(BODIES.ins2.replace("_mesh", "_skin"))
+	sk.add_child(mi); mi.skeleton = NodePath("..")
+
 static func body_for(side: int) -> String:
+	if side == 1 and ResourceLoader.exists(BODIES.ins2): return "ins2"
 	return "insurgent" if side == 1 and ResourceLoader.exists(BODIES.insurgent) else "swat"
 
 static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 	var body := body_for(side)
 	if not _bodies.has(body):
-		_bodies[body] = _scene if body == "swat" else load(BODIES[body])
+		_bodies[body] = _scene if body == "swat" else load(BODIES["insurgent" if body == "ins2" else body])
 	var n: Node3D = (_bodies[body] as PackedScene).instantiate()
 	# ميكسامو يسمّي عظام كل شخصية ببادئة مختلفة (mixamorig9_)، فنعطيها نسخة من الحركات بنفس البادئة
 	var sk0: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
+	if body == "ins2":
+		_swap_body(sk0)
 	var pre := prefix(sk0)
 	if body == "insurgent":
 		_dress_insurgent(n, sk0)
