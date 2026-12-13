@@ -100,6 +100,28 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 		for s in mi.mesh.get_surface_count():
 			mi.set_surface_override_material(s, _tinted(mi.mesh.surface_get_material(s), team, side))
 	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
+	var wid := "rpg7" if kind == "rpg" else ("m4" if side == 0 else "ak47")
+	if weapon_ok(wid):
+		# الطريقة الجديدة: سلاح بحجمه الحقيقي ونقاطه، مثبّت بالإيد اليمنى، واليسرى بالـIK
+		var w: Dictionary = _wdefs[wid]
+		var g := Node3D.new()
+		g.name = "Gun"
+		if stick_only:
+			# العصا المعيارية للفحص: مقبض أحمر، واقية خضرا، فوهة زرگة
+			g.add_child(_stick())
+			w = {"fore": Vector3(0, 0.04, -0.30), "muzzle": Vector3(0, 0, -0.54)}
+		else:
+			var model: Node3D = (load(WPN + wid + ".glb") as PackedScene).instantiate()
+			model.transform = w.align
+			g.add_child(model)
+		sk.add_child(g)
+		GunRig.calibrate(sk, _lib.get_animation("fire"))
+		var rig = GunRig.new()
+		rig.name = "GunRig"
+		sk.add_child(rig)
+		rig.setup(sk, g, w.fore)
+		rig.body = n
+		return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand"), w.muzzle, rig]
 	# بندقية حقيقية إذا موجودة، وإلا عصا بسيطة
 	var g: Node3D = Assets.rifle(side, kind)
 	if g != null:
@@ -111,7 +133,52 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 	if kind == "rpg":
 		g.set_meta("shoulder", true)
 	sk.add_child(g)
-	return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand"), _tip(g)]
+	return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand"), _tip(g), null]
+
+## الأسلحة الحقيقية (من المكتبة): ملف GLB بحجمه الحقيقي + نقاط المقبض والواقية والفوهة (points.json).
+## نحسب لكل سلاح تحويل يخلي المقبض بالأصل والسبطانة على -Z (نفس العصا المعيارية).
+const GunRig := preload("res://scripts/gunrig.gd")
+const WPN := "res://private/packs/wpn/"
+static var _wdefs := {}
+static var stick_only := false
+
+static func _stick() -> Node3D:
+	var h := Node3D.new()
+	for part in [[Vector3(0.025, 0.025, 0.84), Vector3(0, 0, -0.12), Color(0.15, 0.15, 0.15)],
+			[Vector3(0.05, 0.05, 0.05), Vector3.ZERO, Color(1, 0, 0)],
+			[Vector3(0.05, 0.05, 0.05), Vector3(0, 0.04, -0.30), Color(0, 1, 0)],
+			[Vector3(0.05, 0.05, 0.05), Vector3(0, 0, -0.54), Color(0, 0.3, 1)]]:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = part[0]
+		mi.mesh = bm
+		mi.position = part[1]
+		var m := StandardMaterial3D.new()
+		m.albedo_color = part[2]
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mi.material_override = m
+		h.add_child(mi)
+	return h
+
+static func weapon_ok(id: String) -> bool:
+	if _wdefs.has(id):
+		return _wdefs[id] != null
+	_wdefs[id] = null
+	if not ResourceLoader.exists(WPN + id + ".glb") or not FileAccess.file_exists(WPN + "points.json"):
+		return false
+	var all = JSON.parse_string(FileAccess.get_file_as_string(WPN + "points.json"))
+	if all == null or not all.has(id):
+		return false
+	var d: Dictionary = all[id]
+	var gp := Vector3(d.grip[0], d.grip[1], d.grip[2])
+	var fp := Vector3(d.fore[0], d.fore[1], d.fore[2])
+	var mp := Vector3(d.muzzle[0], d.muzzle[1], d.muzzle[2])
+	# اتجاه السبطانة = محور الموديل نفسه (مو خط المقبض للفوهة، لأن الفوهة أعلى من المقبض)
+	var f := Vector3(0, 0, signf(mp.z - gp.z))
+	var mb := Basis.looking_at(f, Vector3.UP)
+	var to_canon := Transform3D(mb, gp).affine_inverse()
+	_wdefs[id] = {"align": to_canon, "fore": to_canon * fp, "muzzle": to_canon * mp}
+	return true
 
 ## فوهة السلاح بإحداثيات السلاح: أبعد نقطة لگدام (-Z) من كل مجسماته.
 static func _tip(g: Node3D) -> Vector3:

@@ -41,6 +41,7 @@ var anim_far := false
 var anim_acc := 0.0
 var anim_n := 0
 ## وضع الجسم (واگف، جالس، منبطح) وحركة لمرة وحدة (إصابة، رمي، انبطاح) تمنع الحركات الثانية لحد ما تخلص
+const HAND_OFF := ["hit", "chit", "phit"]
 const FREE_HAND := ["to_prone", "from_prone", "reload", "creload", "preload"]
 var pose := "stand"
 var act_t := 0.0
@@ -336,7 +337,12 @@ func _animate(delta: float) -> void:
 	else:
 		act_lock = false
 		_choose_anim(delta)
-	Char.aim_gun(rig[0], rig[1], rig[2], rig[3], kick, 2 if anim_now == "throw" else (1 if reload_t > 0.0 or anim_now in FREE_HAND else 0))
+	if rig[5] != null:
+		# الطريقة الجديدة: السلاح بالإيد اليمنى، واليسرى على الواقية إلا بالحركات اللي تتركه بيها
+		rig[5].kick = kick
+		rig[5].mode = 2 if anim_now == "throw" else (1 if reload_t > 0.0 or anim_now in FREE_HAND or anim_now in HAND_OFF else 0)
+	else:
+		Char.aim_gun(rig[0], rig[1], rig[2], rig[3], kick, 2 if anim_now == "throw" else (1 if reload_t > 0.0 or anim_now in FREE_HAND else 0))
 
 func _choose_anim(delta: float) -> void:
 	var want := _want_pose()
@@ -606,6 +612,8 @@ func damage(v: float, explosive := false, at := false) -> void:
 
 ## السلاح يطيح من إيده للگاع
 func _drop_gun() -> void:
+	if rig[5] != null:
+		rig[5].mode = 3
 	var g: Node3D = rig[1]
 	var gt: Transform3D = g.global_transform
 	g.get_parent().remove_child(g)
