@@ -125,8 +125,11 @@ static func _swap_body(sk: Skeleton3D) -> void:
 	mi.mesh = load(BODIES.ins2); mi.skin = load(BODIES.ins2.replace("_mesh", "_skin"))
 	sk.add_child(mi); mi.skeleton = NodePath("..")
 
+## موديل Tripo الجديد: يتفعل لما يصير جاهز (0.18.1 رجع لشكل 0.18.0 بطلب المستخدم)
+const USE_INS2 := false
+
 static func body_for(side: int) -> String:
-	if side == 1 and ResourceLoader.exists(BODIES.ins2): return "ins2"
+	if side == 1 and USE_INS2 and ResourceLoader.exists(BODIES.ins2): return "ins2"
 	return "insurgent" if side == 1 and ResourceLoader.exists(BODIES.insurgent) else "swat"
 
 static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
