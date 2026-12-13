@@ -5,10 +5,10 @@ static var difficulty := 1
 static var mode := "skirmish"
 
 const SQUADS := [
-	{"id": "rifle", "name": "رماة", "cost": 100, "men": 4, "hp": 100.0, "reach": 26.0, "acc": 0.6, "dmg": 20.0, "sup": 6.0, "cd": Vector2(0.8, 1.4), "speed": 3.6, "nade": true, "needs": "", "mun": 0, "vehicle": false},
-	{"id": "mg", "name": "رشاش", "cost": 130, "men": 3, "hp": 100.0, "reach": 32.0, "acc": 0.45, "dmg": 11.0, "sup": 9.0, "cd": Vector2(0.22, 0.4), "speed": 3.0, "nade": false, "needs": "barracks", "mun": 0, "vehicle": false},
-	{"id": "assault", "name": "اقتحام", "cost": 120, "men": 5, "hp": 110.0, "reach": 18.0, "acc": 0.75, "dmg": 22.0, "sup": 4.0, "cd": Vector2(0.55, 0.95), "speed": 4.0, "nade": true, "needs": "barracks", "mun": 0, "vehicle": false},
-	{"id": "rpg", "name": "آر بي جي", "cost": 120, "men": 3, "hp": 90.0, "reach": 24.0, "acc": 0.5, "dmg": 14.0, "sup": 4.0, "cd": Vector2(1.0, 1.6), "speed": 3.4, "nade": false, "needs": "barracks", "mun": 30, "vehicle": false,
+	{"id": "rifle", "mag": 6, "name": "رماة", "cost": 100, "men": 4, "hp": 100.0, "reach": 26.0, "acc": 0.6, "dmg": 20.0, "sup": 6.0, "cd": Vector2(0.8, 1.4), "speed": 3.6, "nade": true, "needs": "", "mun": 0, "vehicle": false},
+	{"id": "mg", "mag": 30, "name": "رشاش", "cost": 130, "men": 3, "hp": 100.0, "reach": 32.0, "acc": 0.45, "dmg": 11.0, "sup": 9.0, "cd": Vector2(0.22, 0.4), "speed": 3.0, "nade": false, "needs": "barracks", "mun": 0, "vehicle": false},
+	{"id": "assault", "mag": 7, "name": "اقتحام", "cost": 120, "men": 5, "hp": 110.0, "reach": 18.0, "acc": 0.75, "dmg": 22.0, "sup": 4.0, "cd": Vector2(0.55, 0.95), "speed": 4.0, "nade": true, "needs": "barracks", "mun": 0, "vehicle": false},
+	{"id": "rpg", "mag": 99, "name": "آر بي جي", "cost": 120, "men": 3, "hp": 90.0, "reach": 24.0, "acc": 0.5, "dmg": 14.0, "sup": 4.0, "cd": Vector2(1.0, 1.6), "speed": 3.4, "nade": false, "needs": "barracks", "mun": 30, "vehicle": false,
 		"at": {"reach": 26.0, "acc": 0.65, "dmg": 240.0, "cd": Vector2(4.0, 5.0)}},
 	{"id": "humvee", "name": "جيب", "cost": 180, "men": 1, "hp": 650.0, "reach": 30.0, "acc": 0.5, "dmg": 12.0, "sup": 10.0, "cd": Vector2(0.2, 0.35), "speed": 7.0, "nade": false, "needs": "barracks", "mun": 40, "vehicle": true,
 		"armor": {"bullet": 0.35, "blast": 1.0}},
@@ -33,6 +33,8 @@ const COVER := {"heavy": 0.3, "light": 0.6, "house": 0.3}
 const PROP_HP := {"heavy": 300.0, "light": 80.0, "house": 1200.0}
 
 const TICKETS := 500.0
+## وقت تبديل المخزن (ثانية)
+const RELOAD := 2.6
 const MAX_SQUADS := 6
 const PROD_TIME := 7.0
 const REINFORCE := 20

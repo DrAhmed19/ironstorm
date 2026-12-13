@@ -15,10 +15,12 @@ var voices: Array = []
 var voice_i := 0
 var last_snd := {}
 var rockets: Array = []
+## أقل وقت بين صوتين من نفس النوع (ملي ثانية)
+const GAP := {"shot": 45, "rifle": 45, "mg": 35, "step": 40, "pain": 350, "yell": 2200, "reload": 150}
 
 func setup(g) -> void:
 	game = g
-	for i in 12:
+	for i in 16:
 		var p := AudioStreamPlayer3D.new()
 		p.unit_size = 14.0
 		p.max_distance = 140.0
@@ -37,7 +39,7 @@ func setup(g) -> void:
 
 func sound(kind: String, p: Vector3, db := 0.0) -> void:
 	var now := Time.get_ticks_msec()
-	if now - int(last_snd.get(kind, 0)) < (45 if kind == "shot" else 90):
+	if now - int(last_snd.get(kind, 0)) < GAP.get(kind, 90):
 		return
 	var st := Assets.sound(kind)
 	if st == null:

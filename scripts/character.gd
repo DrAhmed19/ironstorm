@@ -10,12 +10,36 @@ const SKIN := ROOT + "character/Swat.fbx"
 const ANIMS := {
 	"idle": ["shooting/002_Rifle_Idle.fbx", true],
 	"run": ["shooting/003_Running_With_Rifle_Aimed.fbx", true],
-	"fire": ["shooting/004_Firing_A_Rifle_While_Standing.fbx", true],
+	"jog": ["rifle_locomotion/003_Quickly_Walk_Forward_With_Rifle.fbx", true],
+	"walk": ["locomotion/004_Walking_While_Aiming_Rifle.fbx", true],
+	"cwalk": ["locomotion/005_Crouched_Walking_While_Aiming_Rifle.fbx", true],
+	"fire": ["shooting/004_Firing_A_Rifle_While_Standing.fbx", false],
+	"reload": ["shooting/008_Reloading_Rifle_While_Standing.fbx", false],
+	"hit": ["hit/003_Hit_Reaction_While_Holding_A_Rifle.fbx", false],
 	"crouch": ["idle/001_Crouching_Holding_A_Rifle.fbx", true],
+	"caim": ["shooting/012_Rifle_Crouched_Idle_Aiming.fbx", true],
+	"cfire": ["shooting/011_Rapid_Fire_While_In_Crouch_Posistion.fbx", false],
+	"creload": ["shooting/009_Reload_Rifle_While_In_Crouch_Position.fbx", false],
+	"chit": ["hit/002_Hit_Reaction_From_Rifle_Crouched.fbx", false],
+	"to_prone": ["locomotion/003_Crouching_To_Laying_Prone_Transition.fbx", false],
+	"from_prone": ["locomotion/006_Transition_From_Prone_To_Crouch.fbx", false],
+	"prone": ["idle/002_Lying_Down_Prone_With_Rifle.fbx", true],
+	"pfire": ["shooting/007_Firing_A_Rifle_While_Prone.fbx", false],
+	"preload": ["shooting/006_Reloading_Rifle_In_Prone.fbx", false],
+	"phit": ["hit/001_Rifle_Prone_Hit_Reaction.fbx", false],
 	"throw": ["shooting/005_Throwing_Something_Holding_Rifle_Aimed.fbx", false],
 	"die1": ["death/001_Dying_Reaction_While_Standing_Holding_A_Rifle.fbx", false],
 	"die2": ["death/002_Rifle_Death_From_The_Front.fbx", false],
+	"die_back": ["death/003_Rifle_Death_From_The_Back.fbx", false],
+	"cdie": ["death/004_Rifle_Death_Crouched_From_Headshot_Front.fbx", false],
 }
+## سرعة المشي الحقيقية لكل حركة (متر/ثانية، مقاسة من رجلين الجندي) حتى ما تتزحلق الرجلين
+const GAIT := {"run": 4.3, "jog": 2.4, "walk": 1.1, "cwalk": 0.95}
+## لحظة ما تطلع القنبلة من الإيد بحركة الرمي (ثانية)
+const THROW_RELEASE := 1.85
+
+static func length(n: String) -> float:
+	return _lib.get_animation(n).length if _lib != null and _lib.has_animation(n) else 1.0
 
 static var _checked := false
 static var _ok := false
@@ -41,8 +65,31 @@ static func _load() -> void:
 		var ap: AnimationPlayer = n.find_children("*", "AnimationPlayer", true, false)[0]
 		var a: Animation = ap.get_animation(ap.get_animation_list()[-1]).duplicate()
 		a.loop_mode = Animation.LOOP_LINEAR if ANIMS[k][1] else Animation.LOOP_NONE
+		if not k.begins_with("die") and k != "cdie":
+			_strip_drift(a)
 		_lib.add_animation(k, a)
 		n.free()
+
+## بعض حركات ميكسامو تمشّي الجسم لگدام (الورك يتحرك)، فيبتعد عن مكان الجندي الحقيقي.
+## نشيل الانزلاق الأفقي للورك ونخلي التمايل الطبيعي.
+static func _strip_drift(a: Animation) -> void:
+	for t in a.get_track_count():
+		if a.track_get_type(t) != Animation.TYPE_POSITION_3D:
+			continue
+		if not str(a.track_get_path(t)).ends_with("Hips"):
+			continue
+		var n := a.track_get_key_count(t)
+		if n < 2:
+			return
+		var p0: Vector3 = a.track_get_key_value(t, 0)
+		var p1: Vector3 = a.track_get_key_value(t, n - 1)
+		var t1: float = a.track_get_key_time(t, n - 1)
+		for i in n:
+			var f: float = a.track_get_key_time(t, i) / maxf(t1, 0.001)
+			var v: Vector3 = a.track_get_key_value(t, i)
+			var off: Vector3 = p0 + (p1 - p0) * f
+			a.track_set_key_value(t, i, Vector3(v.x - off.x + p0.x * 0.0, v.y, v.z - off.z))
+		return
 
 ## نسخة من الجندي بلون الجيش، وسلاح بإيده اليمنى. يرجّع [المجسم، مشغّل الحركات].
 static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
@@ -61,12 +108,45 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 		g = MeshInstance3D.new()
 		g.mesh = gun
 	g.name = "Gun"
+	if kind == "rpg":
+		g.set_meta("shoulder", true)
 	sk.add_child(g)
-	return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand")]
+	return [n, ap, sk, g, sk.find_bone("mixamorig_RightHand"), sk.find_bone("mixamorig_LeftHand"), _tip(g)]
+
+## فوهة السلاح بإحداثيات السلاح: أبعد نقطة لگدام (-Z) من كل مجسماته.
+static func _tip(g: Node3D) -> Vector3:
+	var box := AABB()
+	var first := true
+	for mi in g.find_children("*", "MeshInstance3D", true, false) + ([g] if g is MeshInstance3D else []):
+		var t: Transform3D = Transform3D() if mi == g else _rel(g, mi)
+		var b: AABB = t * (mi as MeshInstance3D).get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	if first:
+		return Vector3(0, 0, -0.4)
+	var c := box.get_center()
+	return Vector3(c.x, c.y, box.position.z)
+
+static func _rel(root: Node3D, n: Node3D) -> Transform3D:
+	var t := Transform3D()
+	var cur: Node = n
+	while cur != root and cur is Node3D:
+		t = (cur as Node3D).transform * t
+		cur = cur.get_parent()
+	return t
 
 ## السلاح يمتد من اليد اليمنى باتجاه اليسرى، فيطلع صحيح بكل الحركات (وقوف، رمي، جلوس).
-static func aim_gun(sk: Skeleton3D, g: Node3D, rh: int, lh: int) -> void:
+## free_hand: 1 = السلاح يتبع الإيد اليمنى بنفس مسكتها الأخيرة (تعبئة، انبطاح)، 2 = اليسرى (لما يرمي قنبلة باليمنى)
+static func aim_gun(sk: Skeleton3D, g: Node3D, rh: int, lh: int, kick := 0.0, free_hand := 0) -> void:
 	if rh < 0 or lh < 0:
+		return
+	var hand: Transform3D = sk.get_bone_global_pose(rh)
+	var lhand: Transform3D = sk.get_bone_global_pose(lh)
+	if free_hand == 1 and g.has_meta("rel"):
+		g.transform = hand * (g.get_meta("rel") as Transform3D)
+		return
+	if free_hand == 2 and g.has_meta("rel_l"):
+		g.transform = lhand * (g.get_meta("rel_l") as Transform3D)
 		return
 	var a := sk.get_bone_global_pose(rh).origin
 	var b := sk.get_bone_global_pose(lh).origin
@@ -76,7 +156,18 @@ static func aim_gun(sk: Skeleton3D, g: Node3D, rh: int, lh: int) -> void:
 	d = d.normalized()
 	# البندقية الحقيقية أصلها المقبض فتنحط باليد، والعصا من نصها
 	var at: Vector3 = a + Vector3(0, -0.04, 0) if g.has_meta("grip") else a + d * 0.3
-	g.transform = Transform3D(Basis.looking_at(d, Vector3.UP), at)
+	# الآر بي جي ينحط على الكتف: أعلى وراجع لورا شوية
+	if g.has_meta("shoulder"):
+		at += Vector3(0, 0.2, 0) - d * 0.22
+	var bs := Basis.looking_at(d, Vector3.UP)
+	# الارتداد: السلاح يرجع لورا ويرتفع شوية لحظة الإطلاق
+	if kick > 0.0:
+		bs = bs.rotated(bs.x, kick * 0.12)
+		at -= d * kick * 0.06
+	g.transform = Transform3D(bs, at)
+	if kick <= 0.0:
+		g.set_meta("rel", hand.affine_inverse() * g.transform)
+		g.set_meta("rel_l", lhand.affine_inverse() * g.transform)
 
 
 ## لون اللبس: نشيل ألوان Swat الزرگة ونخلي اللبس رمادي، وبعدين نصبغه:
@@ -112,3 +203,42 @@ static func _tinted(m: Material, team: Color, side: int) -> Material:
 		sm.set_shader_parameter("bright", 0.42 if side == 0 else 1.05)
 		_mats[key] = sm
 	return _mats[key]
+
+## فلاش الفوهة: ثلاث صفايح متقاطعة (جانبين ووجه) بلون لهب، تنضاف للضوء (additive).
+static var _flash: Mesh
+
+static func flash_mesh() -> Mesh:
+	if _flash != null:
+		return _flash
+	var gt := GradientTexture2D.new()
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(0.5, 0.0)
+	var gr := Gradient.new()
+	gr.set_color(0, Color(1.0, 1.0, 0.85, 1.0))
+	gr.set_color(1, Color(1.0, 0.45, 0.05, 0.0))
+	gr.add_point(0.4, Color(1.0, 0.72, 0.2, 0.95))
+	gt.gradient = gr
+	gt.width = 64
+	gt.height = 64
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_texture = gt
+	m.no_depth_test = false
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# جانبين على طول السبطانة (لگدام = -Z)، ووجه نجمي على الفوهة
+	var L := 0.5
+	var W := 0.13
+	for q in [[Vector3(0, -W, 0.04), Vector3(0, W, 0.04), Vector3(0, W, -L), Vector3(0, -W, -L)],
+			[Vector3(-W, 0, 0.04), Vector3(W, 0, 0.04), Vector3(W, 0, -L), Vector3(-W, 0, -L)],
+			[Vector3(-0.2, -0.2, -0.02), Vector3(0.2, -0.2, -0.02), Vector3(0.2, 0.2, -0.02), Vector3(-0.2, 0.2, -0.02)]]:
+		var uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+		for i in [0, 1, 2, 0, 2, 3]:
+			st.set_uv(uv[i])
+			st.add_vertex(q[i])
+	st.set_material(m)
+	_flash = st.commit()
+	return _flash

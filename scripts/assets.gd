@@ -18,6 +18,10 @@ const SOUNDS := {
 	"cannon": [P + "snd/cannon_01.ogg", P + "snd/cannon_02.ogg"],
 	"boom": [P + "snd/bang_01.ogg", P + "snd/bang_02.ogg", P + "snd/bang_03.ogg"],
 }
+## أصوات الجندي (مقطّعة ومعدّلة من حزم CC0): كل نوع ملفات snd2/<نوع>_<رقم>.ogg
+const SOLDIER_SND := {"rifle": 6, "mg": 3, "rpg": 1, "reload": 2, "step": 6, "pain": 8, "yell": 8}
+## إذا صوت الجندي ناقص، نستعمل البديل القديم
+const SND_FALLBACK := {"rifle": "shot", "mg": "shot", "rpg": "cannon"}
 
 static var _cache := {}
 
@@ -119,6 +123,11 @@ static func sky_material() -> Material:
 	return m
 
 static func sound(kind: String) -> AudioStream:
+	if SOLDIER_SND.has(kind):
+		var f := P + "snd2/%s_%d.ogg" % [kind, randi_range(1, SOLDIER_SND[kind])]
+		if has(f):
+			return res(f)
+		kind = SND_FALLBACK.get(kind, "")
 	var list: Array = SOUNDS.get(kind, [])
 	if list.is_empty():
 		return null

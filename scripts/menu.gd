@@ -12,6 +12,10 @@ func _ready() -> void:
 	if "--demo" in OS.get_cmdline_user_args():
 		_start.call_deferred(1)
 		return
+	if "--test" in OS.get_cmdline_user_args():
+		pending = "test"
+		_start.call_deferred(1)
+		return
 	theme = UIScript.make_theme()
 	var bg := ColorRect.new()
 	bg.color = Color(0.07, 0.08, 0.09)
@@ -51,6 +55,7 @@ func _ready() -> void:
 		diff_row.add_child(b)
 	v.add_child(diff_row)
 	v.add_child(_btn("القصة: معركة بيجي", _choose.bind("baiji")))
+	v.add_child(_btn("معركة تجربة (الجندي)", func(): pending = "test"; _start(1)))
 	var surv := _btn("الصمود  (قريباً)", func(): pass)
 	surv.disabled = true
 	v.add_child(surv)

@@ -16,6 +16,9 @@ const Scenery := preload("res://scripts/scenery.gd")
 const Assets := preload("res://scripts/assets.gd")
 
 var demo := false
+## معركة التجربة: فرق قريبة من بعض، بدون ضباب ولا نهاية، والعدو يرجع كل ما ينتهي
+var test := false
+var test_t := 0.0
 ## مهمة القصة إذا موجودة، وإلا معركة سريعة
 var mission = null
 var ready_ok := false
@@ -67,6 +70,7 @@ func smat(c: Color, unshaded := false) -> StandardMaterial3D:
 
 func _ready() -> void:
 	demo = "--demo" in OS.get_cmdline_user_args()
+	test = D.mode == "test" and not demo
 	if demo:
 		seed(7)
 	else:
@@ -93,11 +97,19 @@ func _ready() -> void:
 	player = InputScript.new()
 	add_child(player)
 	player.setup(self)
+	if "--shots" in OS.get_cmdline_user_args():
+		var sh = load("res://scripts/shots.gd").new()
+		sh.game = self
+		add_child(sh)
 	await _bake()
 	dress_map(Color(0.6, 0.53, 0.38))
 	if mission != null:
 		ais.append(AIScript.new(self, 1, true))
 		mission.start()
+		ready_ok = true
+		return
+	if test:
+		_test_setup()
 		ready_ok = true
 		return
 	for s in 2:
@@ -385,7 +397,7 @@ func add_soldier(sq, p: Vector3):
 	s.position = p
 	var dir: Vector3 = (Vector3.ZERO - hq_pos[sq.side]).normalized()
 	s.rotation.y = atan2(dir.x, dir.z)
-	s.visible = sq.side == 0 or demo
+	s.visible = sq.side == 0 or demo or test
 	add_child(s)
 	sq.members.append(s)
 	return s
@@ -537,8 +549,10 @@ func shoot(a, t) -> void:
 	fx.tracer(a.muzzle(), to)
 	a.flash()
 	if a.visible:
-		fx.sound("shot", a.position, -6.0)
+		var auto: bool = w.id == "mg" or w.vehicle
+		fx.sound("mg" if auto else "rifle", a.position, -5.0 if auto else -6.0)
 	if hit:
+		t.last_from = a.position
 		t.damage(w.dmg)
 
 func fire_rocket(a, t, at: Dictionary) -> void:
@@ -548,7 +562,7 @@ func fire_rocket(a, t, at: Dictionary) -> void:
 	if not hit:
 		to = t.position + Vector3(randf_range(-2.5, 2.5), 0.2, randf_range(-2.5, 2.5))
 	a.flash()
-	fx.sound("cannon", a.position, 0.0 if a.vehicle else -5.0)
+	fx.sound("cannon" if a.vehicle else "rpg", a.position, 0.0 if a.vehicle else -3.0)
 	fx.rocket(a.muzzle(), to, _rocket_hit.bind(t, to, hit, at, a.side))
 
 func _rocket_hit(t, p: Vector3, hit: bool, at: Dictionary, side: int) -> void:
@@ -602,10 +616,58 @@ func on_death(s) -> void:
 	ui.refresh()
 
 func end_game(winner: int, why := "") -> void:
-	if game_over:
+	if game_over or test:
 		return
 	game_over = true
 	ui.end(winner == 0, why)
+
+# ---------------------------------------------------------------- معركة التجربة
+
+const TEST_MINE := [[0, Vector3(-7, 0, -4)], [1, Vector3(-8, 0, 2)], [3, Vector3(-10, 0, -7)]]
+const TEST_FOE := [[0, Vector3(7, 0, 6)], [2, Vector3(11, 0, 1)]]
+
+func _test_setup() -> void:
+	mp = [2000.0, 0.0]
+	mun = [500.0, 0.0]
+	cam_rig.min_d = 5.0
+	cam_rig.t_pos = Vector3(-8, 0, -2)
+	cam_rig.position = cam_rig.t_pos
+	cam_rig.t_dist = 18.0
+	for t in TEST_MINE:
+		spawn_at(0, t[0], t[1] - Vector3(14, 0, 4), t[1])
+	for t in TEST_FOE:
+		spawn_at(1, t[0], t[1] + Vector3(3, 0, 3), t[1])
+	ais.append(AIScript.new(self, 1, true))
+
+## كل 4 ثواني: إذا فرقة انتهت، ترجع مكانها
+func _test_tick(delta: float) -> void:
+	test_t -= delta
+	if test_t > 0.0:
+		return
+	test_t = 4.0
+	tickets = [D.TICKETS, D.TICKETS]
+	for side in 2:
+		var list: Array = TEST_MINE if side == 0 else TEST_FOE
+		for t in list:
+			if not squads.any(func(q): return q.side == side and q.type == t[0]):
+				var far: Vector3 = t[1] * (1.6 if side == 1 else 1.3)
+				spawn_at(side, t[0], far, t[1])
+
+func spawn_at(side: int, type: int, p: Vector3, dest: Vector3):
+	var sq = SquadScript.new(self, next_id, side, type)
+	next_id += 1
+	var dir: Vector3 = (Vector3.ZERO - p).normalized()
+	var right := dir.cross(Vector3.UP)
+	var n: int = sq.def.men
+	for i in n:
+		var sp: Vector3 = snap(p + right * ((i - (n - 1) * 0.5) * 1.3))
+		sp.y = 0.0
+		var s = add_soldier(sq, sp)
+		s.rotation.y = atan2(dir.x, dir.z)
+	squads.append(sq)
+	sq.move_to(dest)
+	ui.refresh()
+	return sq
 
 # ---------------------------------------------------------------- loop
 
@@ -626,6 +688,8 @@ func _physics_process(delta: float) -> void:
 	_fog(delta)
 	if mission != null:
 		mission.tick(delta)
+	if test:
+		_test_tick(delta)
 	for ai in ais:
 		ai.tick(delta)
 
@@ -695,7 +759,7 @@ func _economy(delta: float) -> void:
 ## ضباب الحرب: جنود العدو ما يبينون إلا قرب جنودك أو مبانيك.
 func _fog(delta: float) -> void:
 	fog_t -= delta
-	if fog_t > 0.0 or demo:
+	if fog_t > 0.0 or demo or test:
 		return
 	fog_t = 0.2
 	var eyes: Array = []

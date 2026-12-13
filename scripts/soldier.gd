@@ -40,6 +40,22 @@ var throw_t := 0.0
 var anim_far := false
 var anim_acc := 0.0
 var anim_n := 0
+## وضع الجسم (واگف، جالس، منبطح) وحركة لمرة وحدة (إصابة، رمي، انبطاح) تمنع الحركات الثانية لحد ما تخلص
+const FREE_HAND := ["to_prone", "from_prone", "reload", "creload", "preload"]
+var pose := "stand"
+var act_t := 0.0
+var act_lock := false
+var mag := 8
+var reload_t := 0.0
+var kick := 0.0
+var hit_cd := 0.0
+var step_t := 0.0
+var engaged_t := 0.0
+var last_from := Vector3.ZERO
+var tip := Vector3(0, 0, -0.4)
+var disc: MeshInstance3D
+var nade_at = null
+var nade_t := 0.0
 
 func setup(g, s) -> void:
 	game = g
@@ -55,6 +71,7 @@ func setup(g, s) -> void:
 		add_child(r[0])
 		anim = r[1]
 		rig = r.slice(2)
+		tip = rig[4]
 		if rig[1] is MeshInstance3D:
 			rig[1].material_override = g.smat(Color(0.08, 0.08, 0.08))
 		_play("idle")
@@ -64,8 +81,8 @@ func setup(g, s) -> void:
 		tm.top_radius = 0.4
 		tm.bottom_radius = 0.4
 		tm.height = 0.02
-		var td := _mesh(tm, Vector3(0, 0.03, 0), g.smat(Color(c.r, c.g, c.b, 0.55), true))
-		td.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		disc = _mesh(tm, Vector3(0, 0.03, 0), g.smat(Color(c.r, c.g, c.b, 0.55), true))
+		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	else:
 		_build_man(g, c, s)
 	var rm := CylinderMesh.new()
@@ -80,6 +97,7 @@ func setup(g, s) -> void:
 	mark_mat = StandardMaterial3D.new()
 	mark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mark = _mesh(mb, Vector3(0, 2.15, 0), mark_mat)
+	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mark.visible = false
 	var fm := SphereMesh.new()
 	fm.radius = 0.14
@@ -89,8 +107,17 @@ func setup(g, s) -> void:
 		remove_child(flash_mi)
 		turret.add_child(flash_mi)
 		flash_mi.position = Vector3(0, 0.1, tip_z)
+	elif anim != null:
+		# فلاش الفوهة الحقيقي: لهب نجمي على رأس السلاح نفسه
+		remove_child(flash_mi)
+		flash_mi.mesh = Char.flash_mesh()
+		flash_mi.material_override = null
+		flash_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rig[1].add_child(flash_mi)
+		flash_mi.position = tip
 	flash_mi.visible = false
 	fire_cd = randf()
+	mag = int(s.def.get("mag", 8))
 
 ## همر: جسم، عجلات، ورشاش فوگ يدور لوحده.
 func _build_vehicle(g, c: Color) -> void:
@@ -229,20 +256,59 @@ func _mesh(m: Mesh, p: Vector3, mat: Material) -> MeshInstance3D:
 	add_child(mi)
 	return mi
 
-func _play(n: String, speed := 1.0) -> void:
+func _play(n: String, speed := 1.0, restart := false, blend := 0.2) -> void:
 	if anim == null:
 		return
 	anim.speed_scale = speed
-	if n != anim_now:
+	if n != anim_now or restart:
 		anim_now = n
-		anim.play("s/" + n, 0.2)
+		anim.play("s/" + n, blend)
+		if restart:
+			anim.seek(0.0, true)
+
+## حركة لمرة وحدة (إصابة، رمي، تبديل وضع). lock يعني الجندي يوگف لحد ما تخلص.
+func _act(n: String, dur: float, speed := 1.0, lock := false) -> void:
+	if anim == null:
+		return
+	_play(n, speed, true, 0.12)
+	act_t = dur
+	act_lock = lock
+
+## الوضع اللي يناسب حالته: منبطح تحت النار الكثيفة، جالس ورا الغطاء أو لما يرمي رشاش.
+func _want_pose() -> String:
+	if house != null or vehicle:
+		return "stand"
+	if sq.pinned() and not is_moving():
+		return "prone"
+	if (cover != null and not is_moving()) or sq.suppressed() or (sq.def.id == "mg" and still_t > 1.0):
+		return "crouch"
+	return "stand"
+
+func _gait(v: float) -> String:
+	if sq.pinned() or (pose == "crouch" and v < 1.6):
+		return "cwalk"
+	if v >= 3.0:
+		return "run"
+	if v >= 1.6:
+		return "jog"
+	return "walk"
 
 ## يختار الحركة حسب حالة الجندي: يركض، يرمي، متخبي، أو واگف.
 ## حركة رمي القنبلة: تشتغل ثانية وحدة وبعدين ترجع الحركة الطبيعية.
 func throw_anim() -> void:
 	if anim != null:
-		_play("throw")
-		throw_t = 1.0
+		_act("throw", 2.3, 1.3, true)
+
+## يرمي قنبلة: الحركة تبدأ هسه، والقنبلة تطلع من إيده لحظة ما يرميها.
+func throw_at(p: Vector3) -> void:
+	if anim == null:
+		game.fx.grenade(muzzle(), p, side)
+		return
+	_face(p - position, 1.0)
+	throw_anim()
+	nade_at = p
+	nade_t = Char.THROW_RELEASE / 1.3
+	game.fx.sound("yell", position, -6.0)
 
 func _animate(delta: float) -> void:
 	if anim == null:
@@ -264,17 +330,75 @@ func _animate(delta: float) -> void:
 		anim.advance(anim_acc)
 		anim_acc = 0.0
 		anim_n = 0
-	if throw_t > 0.0:
-		throw_t -= delta
-	elif is_moving():
-		_play("run", clampf(_speed() / 3.6, 0.5, 1.6))
-	elif fire_t > 0.0:
-		_play("fire")
-	elif cover != null:
-		_play("crouch")
+	kick = maxf(0.0, kick - delta * 9.0)
+	if act_t > 0.0:
+		act_t -= delta
+	else:
+		act_lock = false
+		_choose_anim(delta)
+	Char.aim_gun(rig[0], rig[1], rig[2], rig[3], kick, 2 if anim_now == "throw" else (1 if reload_t > 0.0 or anim_now in FREE_HAND else 0))
+
+func _choose_anim(delta: float) -> void:
+	var want := _want_pose()
+	# الانبطاح والگعدة منه لازم يمرون بحركة انتقال
+	if want == "prone" and pose != "prone":
+		pose = "prone"
+		_act("to_prone", 1.2, 1.5, true)
+		return
+	if want != "prone" and pose == "prone":
+		pose = "crouch"
+		_act("from_prone", 1.0, 1.8, true)
+		return
+	pose = want
+	if is_moving():
+		var v := _speed()
+		var g := _gait(v)
+		var k: float = clampf(v / Char.GAIT[g], 0.6, 1.7)
+		_play(g, k)
+		_steps(delta, g, k)
+		return
+	var pre: String = {"stand": "", "crouch": "c", "prone": "p"}[pose]
+	if reload_t > 0.0:
+		var rn: String = pre + "reload"
+		_play(rn, Char.length(rn) / D.RELOAD)
+	elif fire_t > 0.0 and anim_now in ["fire", "cfire", "pfire"]:
+		pass
+	elif pose == "prone":
+		_play("prone")
+	elif pose == "crouch":
+		_play("caim" if target != null else "crouch")
+	elif target != null:
+		# واگف ومصوّب: آخر صورة من حركة الرمي هي وضعية التصويب
+		if anim_now != "fire":
+			_play("fire", 1.0, true, 0.25)
 	else:
 		_play("idle")
-	Char.aim_gun(rig[0], rig[1], rig[2], rig[3])
+
+## صوت الخطوات: بس للقريبين من الكاميرا
+func _steps(delta: float, g: String, k: float) -> void:
+	step_t -= delta * k
+	if step_t > 0.0:
+		return
+	step_t = Char.length(g) * 0.5
+	if game.cam_rig.cam.global_position.distance_squared_to(position) < 1600.0:
+		game.fx.sound("step", position, -16.0 if g != "run" else -12.0)
+
+## حركة الرمي لكل طلقة: من البداية، وتوگف على آخر صورة (وضعية التصويب) لحد الطلقة الجاية.
+func _shot_anim() -> void:
+	kick = 1.0
+	if anim == null or act_t > 0.0 or is_moving() or reload_t > 0.0:
+		return
+	var n: String = {"stand": "fire", "crouch": "cfire", "prone": "pfire"}[pose]
+	var sp := 1.0 if n == "fire" else (2.4 if n == "cfire" else 1.6)
+	if sq.def.id == "mg" and n == "cfire":
+		sp = 1.0
+	_play(n, sp, true, 0.08)
+
+func _start_reload() -> void:
+	reload_t = D.RELOAD
+	mag = int(sq.def.get("mag", 8))
+	if visible:
+		game.fx.sound("reload", position, -10.0)
 
 func weapon() -> Dictionary:
 	return sq.def
@@ -301,6 +425,8 @@ func aim_point() -> Vector3:
 func muzzle() -> Vector3:
 	if vehicle:
 		return turret.to_global(Vector3(0, 0.1, tip_z))
+	if anim != null:
+		return rig[1].global_transform * tip
 	return to_global(gun_tip)
 
 func acc_mult() -> float:
@@ -339,13 +465,20 @@ func release_cover() -> void:
 	cover = null
 
 func flash() -> void:
-	flash_t = 0.06
+	flash_t = 0.05
 	flash_mi.visible = true
+	if anim != null:
+		flash_mi.rotation.z = randf() * TAU
+		flash_mi.scale = Vector3.ONE * randf_range(0.8, 1.3)
+	_shot_anim()
 
 func _speed() -> float:
 	var v: float = sq.def.speed
 	if sq.retreating:
 		return v * 1.5
+	# يتقدم وهو يرمي: يمشي أبطأ
+	if target != null and not vehicle:
+		v *= 0.6
 	if sq.pinned():
 		return v * 0.3
 	if sq.suppressed():
@@ -355,7 +488,19 @@ func _speed() -> float:
 func tick(delta: float) -> void:
 	if dead:
 		return
-	if is_moving():
+	hit_cd -= delta
+	if reload_t > 0.0:
+		reload_t -= delta
+	if nade_at != null:
+		nade_t -= delta
+		if nade_t <= 0.0:
+			# القنبلة تطلع من إيده اليمنى
+			var hp3: Vector3 = (rig[0] as Skeleton3D).global_transform * (rig[0] as Skeleton3D).get_bone_global_pose(rig[2]).origin
+			game.fx.grenade(hp3, nade_at, side)
+			nade_at = null
+	if act_lock and act_t > 0.0:
+		pass
+	elif is_moving():
 		still_t = 0.0
 		var p := path[path_i]
 		var d := p - position
@@ -400,16 +545,31 @@ func tick(delta: float) -> void:
 			if rocket_cd <= 0.0 and (vehicle or not is_moving()):
 				rocket_cd = randf_range(at.cd.x, at.cd.y) * (1.5 if sq.pinned() else 1.0)
 				game.fire_rocket(self, target, at)
-		if not armored_t and can and fire_cd <= 0.0:
+		# ما يرمي إلا لما يكون مواجه الهدف، وما يكون يبدّل المخزن أو يسوي حركة ثانية
+		var tdv: Vector3 = target.position - position
+		var facing: bool = vehicle or absf(angle_difference(rotation.y, atan2(tdv.x, tdv.z))) < 0.35
+		var free: bool = vehicle or (reload_t <= 0.0 and not act_lock and nade_at == null)
+		if not armored_t and can and fire_cd <= 0.0 and facing and free:
 			var cd: Vector2 = sq.def.cd
 			fire_cd = randf_range(cd.x, cd.y) * (1.6 if sq.pinned() else 1.0)
+			if engaged_t <= 0.0 and randf() < 0.25:
+				game.fx.sound("yell", position, -8.0)
+			engaged_t = 6.0
 			game.shoot(self, target)
 			fire_t = 1.2
+			if not vehicle and anim != null:
+				mag -= 1
+				if mag <= 0:
+					_start_reload()
 	if flash_t > 0.0:
 		flash_t -= delta
 		if flash_t <= 0.0:
 			flash_mi.visible = false
 	fire_t -= delta
+	engaged_t -= delta
+	# بدون هدف ومخزنه ناقص: يعبّي على راحته
+	if target == null and anim != null and reload_t <= 0.0 and mag < int(sq.def.get("mag", 8)) / 2 and not is_moving():
+		_start_reload()
 	_animate(delta)
 	ring.visible = game.selected == sq
 	if sq.pinned():
@@ -436,6 +596,30 @@ func damage(v: float, explosive := false, at := false) -> void:
 	hp -= v
 	if hp <= 0.0:
 		_die()
+		return
+	if anim != null and hit_cd <= 0.0 and act_t <= 0.0 and not is_moving() and randf() < 0.55:
+		hit_cd = 1.6
+		var hn: String = {"stand": "hit", "crouch": "chit", "prone": "phit"}[pose]
+		_act(hn, 0.75, 1.5)
+		if visible and randf() < 0.5:
+			game.fx.sound("pain", position, -8.0)
+
+## السلاح يطيح من إيده للگاع
+func _drop_gun() -> void:
+	var g: Node3D = rig[1]
+	var gt: Transform3D = g.global_transform
+	g.get_parent().remove_child(g)
+	game.add_child(g)
+	g.global_transform = gt
+	var yaw := randf() * TAU
+	var flat := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, 0.0)
+	var land := Vector3(gt.origin.x, 0.06, gt.origin.z) + Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4))
+	var tw := g.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(g, "global_position", land, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(g, "global_basis", flat, 0.45)
+	tw.chain().tween_interval(15.0)
+	tw.chain().tween_callback(g.queue_free)
 
 func _die() -> void:
 	dead = true
@@ -456,9 +640,27 @@ func _die() -> void:
 		anim.active = true
 		anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
 		anim_now = ""
-		_play("die1" if randf() < 0.5 else "die2")
+		nade_at = null
+		if disc != null:
+			disc.visible = false
+		_drop_gun()
+		var fwd := Vector3(sin(rotation.y), 0, cos(rotation.y))
+		var from := last_from - position
+		from.y = 0.0
+		var back := from.length() > 0.1 and from.normalized().dot(fwd) < -0.3
+		match pose:
+			"prone":
+				_play("phit", 0.7, true)
+			"crouch":
+				_play("cdie", 1.0, true)
+			_:
+				_play("die_back" if back else ("die1" if randf() < 0.5 else "die2"), 1.0, true)
+		if visible:
+			game.fx.sound("pain", position, -4.0)
+		# الجثة تبقى شوية، وبعدين تنزل بالأرض وتختفي
 		var ta := create_tween()
-		ta.tween_interval(6.0)
+		ta.tween_interval(14.0)
+		ta.tween_property(self, "position:y", -0.7, 2.0)
 		ta.tween_callback(queue_free)
 		return
 	var tw := create_tween()

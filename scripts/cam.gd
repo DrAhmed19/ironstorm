@@ -11,6 +11,7 @@ var t_yaw := yaw
 var dist := 40.0
 var t_dist := 40.0
 var t_pos := Vector3.ZERO
+var min_d := MIN_D
 
 func setup(p: Vector3) -> void:
 	position = p
@@ -31,7 +32,7 @@ func _process(delta: float) -> void:
 
 func _apply() -> void:
 	rotation.y = yaw
-	var pitch := deg_to_rad(lerpf(42.0, 62.0, (dist - MIN_D) / (MAX_D - MIN_D)))
+	var pitch := deg_to_rad(lerpf(30.0 if dist < MIN_D else 42.0, 62.0, clampf((dist - MIN_D) / (MAX_D - MIN_D), 0.0, 1.0)))
 	cam.position = Vector3(0.0, sin(pitch) * dist, cos(pitch) * dist)
 	cam.rotation = Vector3(-pitch, 0.0, 0.0)
 
@@ -45,7 +46,7 @@ func pan(rel: Vector2) -> void:
 	t_pos.z = clampf(t_pos.z, -LIMIT, LIMIT)
 
 func zoom(f: float) -> void:
-	t_dist = clampf(t_dist / f, MIN_D, MAX_D)
+	t_dist = clampf(t_dist / f, min_d, MAX_D)
 
 func turn(a: float) -> void:
 	t_yaw += a
