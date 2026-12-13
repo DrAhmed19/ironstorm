@@ -127,9 +127,225 @@ static func _swap_body(sk: Skeleton3D) -> void:
 
 ## موديل Tripo الجديد: يتفعل لما يصير جاهز (0.18.1 رجع لشكل 0.18.0 بطلب المستخدم)
 const USE_INS2 := false
+## داعش بجسم Swat (نفس قياسات الجيش) وسكن المستخدم grey
+const INS_SWAT := true
+
+## داعش بجسم Swat: الخوذة تنضغط على الراس حتى تصير مثل الشماغ الملفوف، والنظارة تختفي (بدون قطع جديدة)
+const WRAP_K := 0.88
+const WRAP_ON := false  # تجربة ضغط الخوذة: ما نجحت (الفرق صغير والنظارة ما انمسكت)
+static var _wrap_cache := {}
+static func _wrap_helmet(m: Mesh, sk: Skeleton3D) -> Mesh:
+	if _wrap_cache.has(m): return _wrap_cache[m]
+	var hb := sk.find_bone(prefix(sk) + "Head")
+	var c := sk.get_bone_global_rest(hb).origin + Vector3(0, 0.09, 0.0)
+	var am := ArrayMesh.new()
+	for si in m.get_surface_count():
+		var arr := m.surface_get_arrays(si)
+		var mat := m.surface_get_material(si) as BaseMaterial3D
+		var is_body := mat != null and mat.albedo_texture != null and mat.albedo_texture.resource_path.get_file().begins_with("Swat_0")
+		if is_body:
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+			for i in vs.size():
+				if vs[i].y < c.y - 0.12 or (vs[i] - c).length() > 0.22:
+					continue
+				if uv[i].x < 0.1 and uv[i].y < 0.2:
+					vs[i] = c  # النظارة
+				else:
+					vs[i] = c + (vs[i] - c) * WRAP_K
+			arr[Mesh.ARRAY_VERTEX] = vs
+		var bs := m.surface_get_blend_shape_arrays(si) if m is ArrayMesh else []
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, m.surface_get_format(si) & ~Mesh.ARRAY_FORMAT_VERTEX & ~Mesh.ARRAY_FORMAT_NORMAL & ~Mesh.ARRAY_FORMAT_TEX_UV & ~Mesh.ARRAY_FORMAT_INDEX & ~Mesh.ARRAY_FORMAT_BONES & ~Mesh.ARRAY_FORMAT_WEIGHTS & ~Mesh.ARRAY_FORMAT_TANGENT & ~Mesh.ARRAY_FORMAT_COLOR & ~Mesh.ARRAY_FORMAT_TEX_UV2)
+		am.surface_set_material(si, m.surface_get_material(si))
+	_wrap_cache[m] = am
+	return am
+
+## داعش: قطعة الخوذة والنظارة (سطح Swat_0 من Soldier_head) تنخفي، ويبقى الراس بخامة اللثام
+static var _hid: Material
+static func _hidden() -> Material:
+	if _hid == null:
+		var sm := ShaderMaterial.new(); sm.shader = Shader.new()
+		sm.shader.code = "shader_type spatial; render_mode unshaded, cull_disabled; void fragment(){ discard; }"
+		_hid = sm
+	return _hid
+static func _is_atlas(m: Material) -> bool:
+	var b := m as BaseMaterial3D
+	return b != null and b.albedo_texture != null and b.albedo_texture.resource_path.get_file().begins_with("Swat_0")
+
+## نفخ قماش اللثام شوية عن الوجه (الأماكن الغامقة بصورة الوجه، مو العيون)
+const PUFF := 0.008
+static var _puffed := {}
+static func _puff_head(m: Mesh) -> Mesh:
+	if _puffed.has(m): return _puffed[m]
+	var fp := SKINS + str(skin_names[1]) + "_face.png"
+	if not ResourceLoader.exists(fp): return m
+	var img: Image = (load(fp) as Texture2D).get_image()
+	if img.is_compressed(): img.decompress()
+	var am := ArrayMesh.new()
+	for si in m.get_surface_count():
+		var arr := m.surface_get_arrays(si)
+		var mat := m.surface_get_material(si) as BaseMaterial3D
+		if mat != null and mat.albedo_texture != null and mat.albedo_texture.resource_path.get_file().begins_with("Swat_1"):
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+			# نفس المكان (حواف UV) لازم ينزاح سوا، وإلا تنفتح شقوق
+			var grp := {}
+			for i in vs.size():
+				var k := Vector3i((vs[i] * 2000.0).round())
+				if not grp.has(k): grp[k] = [Vector3.ZERO, false, []]
+				var u := uv[i]
+				var px := img.get_pixel(clampi(int(fposmod(u.x, 1.0) * img.get_width()), 0, img.get_width() - 1), clampi(int(fposmod(u.y, 1.0) * img.get_height()), 0, img.get_height() - 1))
+				grp[k][0] += ns[i]
+				if px.get_luminance() < 0.2: grp[k][1] = true
+				grp[k][2].append(i)
+			for k in grp:
+				if not grp[k][1]: continue
+				var nn: Vector3 = (grp[k][0] as Vector3).normalized()
+				for i in grp[k][2]:
+					vs[i] += nn * PUFF
+			arr[Mesh.ARRAY_VERTEX] = vs
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, m.surface_get_format(si) & ~(Mesh.ARRAY_FORMAT_VERTEX | Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TEX_UV | Mesh.ARRAY_FORMAT_INDEX | Mesh.ARRAY_FORMAT_BONES | Mesh.ARRAY_FORMAT_WEIGHTS | Mesh.ARRAY_FORMAT_TANGENT | Mesh.ARRAY_FORMAT_COLOR | Mesh.ARRAY_FORMAT_TEX_UV2))
+		am.surface_set_material(si, m.surface_get_material(si))
+	_puffed[m] = am
+	return am
+
+## لفّة عمامة: حلقتين Torus (24×10) مايلات فوق الجبهة ومؤخرة الراس، بنفس قماش اللثام
+static var _turban_mesh: Mesh
+static func _turban(sk: Skeleton3D, head: MeshInstance3D) -> void:
+	var hb := sk.find_bone(prefix(sk) + "Head")
+	if hb < 0: return
+	if _turban_mesh == null:
+		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var rng := RandomNumberGenerator.new(); rng.seed = 7
+		var rings := [[Vector3(0, 1.672, -0.026), 0.087, 0.019, deg_to_rad(6), deg_to_rad(-16)], [Vector3(0, 1.69, -0.03), 0.081, 0.017, deg_to_rad(-7), deg_to_rad(-24)]]
+		var ph := [rng.randf() * TAU, rng.randf() * TAU]
+		for r in rings.size():
+			var R: float = rings[r][1]; var rr: float = rings[r][2]
+			var b := Basis(Vector3.FORWARD, rings[r][3]) * Basis(Vector3.RIGHT, rings[r][4])
+			var M := 24; var N := 10
+			var pts := []
+			for i in M + 1:
+				var a := TAU * i / M
+				var row := []
+				for j in N + 1:
+					var t := TAU * j / N
+					var fold := 1.0 + 0.18 * sin(a * 3.0 + ph[r]) * cos(t * 2.0) + 0.08 * sin(a * 7.0 + t)
+					var rad := rr * fold
+					var p := Vector3((R + rad * cos(t)) * cos(a), rad * sin(t), (R + rad * cos(t)) * sin(a))
+					var nrm := Vector3(cos(t) * cos(a), sin(t), cos(t) * sin(a))
+					row.append([rings[r][0] + b * p, b * nrm, Vector2(0.25 + 0.5 * i / M, 0.45 + 0.08 * j / N)])
+				pts.append(row)
+			for i in M:
+				for j in N:
+					for q in [[i, j], [i + 1, j], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i, j + 1]]:
+						var v = pts[q[0]][q[1]]
+						st.set_normal(v[1]); st.set_uv(v[2]); st.add_vertex(v[0])
+		_turban_mesh = st.commit()
+	var att := BoneAttachment3D.new(); att.bone_name = prefix(sk) + "Head"; sk.add_child(att)
+	var mi := MeshInstance3D.new(); mi.mesh = _turban_mesh
+	mi.transform = sk.get_bone_global_rest(hb).affine_inverse()
+	var fp := SKINS + str(skin_names[1]) + "_face.png"
+	var mat := StandardMaterial3D.new(); mat.roughness = 0.95
+	if ResourceLoader.exists(fp): mat.albedo_texture = load(fp)
+	else: mat.albedo_color = Color(0.08, 0.08, 0.08)
+	mi.material_override = mat
+	att.add_child(mi)
+
+## لبس أفغاني على جسم Swat: نشيل واقيات الركب وحافظة الفخذ، نوسّع البنطرون والقميص، ونلصق لوح الظهر
+const LOOSE := 0.012
+static var _afg := {}
+static func _afghan(m: Mesh) -> Mesh:
+	if _afg.has(m): return _afg[m]
+	var am := ArrayMesh.new()
+	for si in m.get_surface_count():
+		var arr := m.surface_get_arrays(si)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		# قطع منفصلة (حسب المثلثات والمكان)
+		var par := PackedInt32Array(); par.resize(vs.size())
+		for i in vs.size(): par[i] = i
+		var root := func(x: int) -> int:
+			while par[x] != x:
+				par[x] = par[par[x]]; x = par[x]
+			return x
+		for t in range(0, idx.size(), 3):
+			for k in [1, 2]:
+				var ra: int = root.call(idx[t]); var rb: int = root.call(idx[t + k])
+				if ra != rb: par[ra] = rb
+		var seen := {}
+		for i in vs.size():
+			var kk := Vector3i((vs[i] * 5000.0).round())
+			if seen.has(kk):
+				var ra: int = root.call(i); var rb: int = root.call(seen[kk])
+				if ra != rb: par[ra] = rb
+			else: seen[kk] = i
+		var cnt := {}; var lo := {}; var hi := {}
+		for i in vs.size():
+			var r: int = root.call(i)
+			cnt[r] = cnt.get(r, 0) + 1
+			lo[r] = (lo.get(r, Vector3(9, 9, 9)) as Vector3).min(vs[i]); hi[r] = (hi.get(r, -Vector3(9, 9, 9)) as Vector3).max(vs[i])
+		var big := -1
+		for r in cnt:
+			if big < 0 or cnt[r] > cnt[big]: big = r
+		# مكان واقي الركبة بالأطلس
+		var knee := Rect2(0.6, 0.84, 0.2, 0.15)
+		# محور الرجل ونصف قطر البنطرون عند الركبة (بدون الواقي)
+		var kc := [Vector2.ZERO, Vector2.ZERO]; var kn := [0, 0]
+		for i in vs.size():
+			if root.call(i) == big and vs[i].y > 0.36 and vs[i].y < 0.62:
+				var sd := 0 if vs[i].x < 0 else 1
+				kc[sd] += Vector2(vs[i].x, vs[i].z); kn[sd] += 1
+		for sd in 2:
+			if kn[sd] > 0: kc[sd] /= kn[sd]
+		var kd := [[], []]
+		for i in vs.size():
+			if root.call(i) == big and vs[i].y > 0.36 and vs[i].y < 0.62:
+				var sd := 0 if vs[i].x < 0 else 1
+				kd[sd].append((Vector2(vs[i].x, vs[i].z) - (kc[sd] as Vector2)).length())
+		var kr := [0.0, 0.0]
+		for sd in 2:
+			kd[sd].sort()
+			if kd[sd].size() > 0: kr[sd] = kd[sd][int(kd[sd].size() * 0.55)]
+		# نفس المكان ينزاح سوا (حواف UV)
+		var avg := {}
+		for i in vs.size():
+			var kk := Vector3i((vs[i] * 2000.0).round())
+			avg[kk] = (avg.get(kk, Vector3.ZERO) as Vector3) + ns[i]
+		for i in vs.size():
+			var r: int = root.call(i)
+			var v := vs[i]
+			var lo_r: Vector3 = lo[r]; var hi_r: Vector3 = hi[r]
+			# حافظة المسدس وأحزمة الفخذ (قطع صغيرة على الفخذ)
+			if r != big and lo_r.y > 0.5 and hi_r.y < 0.96 and absf(lo_r.x + hi_r.x) * 0.5 > 0.11:
+				vs[i] = Vector3(signf(v.x) * 0.1, 0.8, 0.0)
+				continue
+			var nn: Vector3 = (avg[Vector3i((v * 2000.0).round())] as Vector3).normalized()
+			# بنطرون فضفاض + طرف القميص
+			if r == big and v.y > 0.14 and v.y < 1.02:
+				var w := clampf((v.y - 0.14) / 0.1, 0.0, 1.0)
+				vs[i] = v + Vector3(nn.x, 0, nn.z).normalized() * LOOSE * w
+			if r == big and v.y > 0.34 and v.y < 0.64:
+				var sd := 0 if v.x < 0 else 1
+				var d: Vector2 = Vector2(vs[i].x, vs[i].z) - (kc[sd] as Vector2)
+				var lim := float(kr[sd]) + 0.004 + LOOSE
+				if d.length() > lim:
+					d = d.normalized() * lim
+					vs[i] = Vector3((kc[sd] as Vector2).x + d.x, vs[i].y, (kc[sd] as Vector2).y + d.y)
+			# لوح الظهر يلتصق بالقميص
+			if v.y > 0.98 and v.y < 1.48 and v.z < -0.105:
+				vs[i].z = -0.105 + (v.z + 0.105) * 0.3
+		arr[Mesh.ARRAY_VERTEX] = vs
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, m.surface_get_format(si) & ~(Mesh.ARRAY_FORMAT_VERTEX | Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TEX_UV | Mesh.ARRAY_FORMAT_INDEX | Mesh.ARRAY_FORMAT_BONES | Mesh.ARRAY_FORMAT_WEIGHTS | Mesh.ARRAY_FORMAT_TANGENT | Mesh.ARRAY_FORMAT_COLOR | Mesh.ARRAY_FORMAT_TEX_UV2))
+		am.surface_set_material(si, m.surface_get_material(si))
+	_afg[m] = am
+	return am
 
 static func body_for(side: int) -> String:
 	if side == 1 and USE_INS2 and ResourceLoader.exists(BODIES.ins2): return "ins2"
+	if side == 1 and INS_SWAT: return "swat"
 	return "insurgent" if side == 1 and ResourceLoader.exists(BODIES.insurgent) else "swat"
 
 static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
@@ -149,8 +365,17 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
 		if body != "swat":
 			break
+		if side == 1 and INS_SWAT and WRAP_ON:
+			mi.mesh = _wrap_helmet(mi.mesh, n.find_children("*", "Skeleton3D", true, false)[0])
+		if side == 1 and INS_SWAT and "body" in mi.name.to_lower():
+			mi.mesh = _afghan(mi.mesh)
+		if side == 1 and INS_SWAT and "head" in mi.name.to_lower():
+			mi.mesh = _puff_head(mi.mesh)
+			_turban(n.find_children("*", "Skeleton3D", true, false)[0], mi)
 		for s in mi.mesh.get_surface_count():
 			mi.set_surface_override_material(s, _tinted(mi.mesh.surface_get_material(s), team, side))
+			if side == 1 and INS_SWAT and "head" in mi.name.to_lower() and _is_atlas(mi.mesh.surface_get_material(s)):
+				mi.set_surface_override_material(s, _hidden())
 	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
 	var wid := "m4" if side == 0 else "ak47"
 	if weapon_ok(wid):
@@ -330,7 +555,7 @@ static var _shader: Shader
 
 ## سكن لكل جيش (مسوّى من أطلس Swat: القماش انصبغ بنقشة، والظلال باقية). إذا موجود يتبدل بدال الصبغ.
 const SKINS := "res://private/mixamo/character/skins/"
-static var skin_names := ["golden", "golden"]
+static var skin_names := ["golden", "isis2"]
 
 static func _tinted(m: Material, team: Color, side: int) -> Material:
 	var key := "%d|%d|%s" % [side, m.get_instance_id(), skin_names[side]]
@@ -346,6 +571,13 @@ static func _tinted(m: Material, team: Color, side: int) -> Material:
 			nm.roughness = 0.85
 			_mats[key] = nm
 			return nm
+		# وجه مرسوم (لثام مثلاً): <اسم>_face.png بنفس ترتيب Swat_1
+		var fp := SKINS + str(skin_names[side]) + "_face.png"
+		if base.albedo_texture.resource_path.get_file().begins_with("Swat_1") and ResourceLoader.exists(fp):
+			var fm := base.duplicate() as BaseMaterial3D
+			fm.albedo_texture = load(fp)
+			_mats[key] = fm
+			return fm
 		if ResourceLoader.exists(sp):
 			# الوجه وباقي القطع: بلونها الأصلي، بدون صبغ
 			_mats[key] = m
