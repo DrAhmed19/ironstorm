@@ -391,6 +391,9 @@ static func flash_mesh() -> Mesh:
 const INS_TINT := {"Sweater": [Vector3(0.22, 0.22, 0.21), 0.9], "Collar": [Vector3(0.2, 0.2, 0.19), 0.9],
 	"Pants": [Vector3(0.42, 0.44, 0.33), 2.4], "Shoes": [Vector3(0.25, 0.22, 0.18), 0.8]}
 static var _ins_mats := {}
+## سكن داعش مرسوم (نفس ترتيب Leonard_0): إذا موجود يتبدل بدال الصبغ
+const INS_SKIN := "res://private/mixamo/character/skins/isis.png"
+static var ins_skin := INS_SKIN
 
 static func _dress_insurgent(n: Node3D, sk: Skeleton3D) -> void:
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
@@ -400,6 +403,14 @@ static func _dress_insurgent(n: Node3D, sk: Skeleton3D) -> void:
 				key = k
 		if "Hair" in mi.name or "Eyelashes" in mi.name:
 			mi.visible = false
+			continue
+		if ResourceLoader.exists(ins_skin):
+			if not _ins_mats.has("skin"):
+				var b0 := (mi.mesh.surface_get_material(0) as BaseMaterial3D).duplicate() as BaseMaterial3D
+				b0.albedo_texture = load(ins_skin)
+				_ins_mats["skin"] = b0
+			for s in mi.mesh.get_surface_count():
+				mi.set_surface_override_material(s, _ins_mats["skin"])
 			continue
 		if key == "":
 			continue
@@ -419,51 +430,27 @@ static func _dress_insurgent(n: Node3D, sk: Skeleton3D) -> void:
 			mi.set_surface_override_material(s, _ins_mats[key])
 	_gear(sk)
 
-## الشماغ واللثام والجعبة: قطع بسيطة مربوطة بعظام الراس والصدر
-static var _gear_meshes := {}
+## العدة (مصممة بـBlender على جسم Leonard بوضعية الراحة): لثام وشماغ، جعبة صدر، وحزام.
+## كل قطعة تنربط بعظمتها، وتتحرك وياها.
+const GEAR := {"wrap": "Head", "rig": "Spine2", "belt": "Hips"}
+static var _gear_scenes := {}
 
 static func _gear(sk: Skeleton3D) -> void:
-	if _gear_meshes.is_empty():
-		var cloth := StandardMaterial3D.new()
-		cloth.albedo_color = Color(0.12, 0.12, 0.12)
-		cloth.roughness = 1.0
-		var rig := StandardMaterial3D.new()
-		rig.albedo_color = Color(0.42, 0.4, 0.3)
-		rig.roughness = 1.0
-		var wrap := SphereMesh.new()
-		wrap.radius = 0.115
-		wrap.height = 0.2
-		wrap.material = cloth
-		var mask := CylinderMesh.new()
-		mask.top_radius = 0.085
-		mask.bottom_radius = 0.1
-		mask.height = 0.14
-		mask.material = cloth
-		var pouches := BoxMesh.new()
-		pouches.size = Vector3(0.3, 0.13, 0.07)
-		pouches.material = rig
-		var strap := BoxMesh.new()
-		strap.size = Vector3(0.045, 0.5, 0.012)
-		strap.material = rig
-		_gear_meshes = {"wrap": wrap, "mask": mask, "pouches": pouches, "strap": strap}
-	var head := BoneAttachment3D.new()
-	head.bone_name = prefix(sk) + "Head"
-	sk.add_child(head)
-	_part(head, "wrap", Vector3(0, 0.185, -0.01), Vector3.ZERO, Vector3(1.0, 0.75, 1.12))
-	_part(head, "mask", Vector3(0, 0.035, 0.03), Vector3(-0.1, 0, 0), Vector3(1.1, 0.78, 1.38))
-	var chest := BoneAttachment3D.new()
-	chest.bone_name = prefix(sk) + "Spine1"
-	sk.add_child(chest)
-	_part(chest, "pouches", Vector3(0, -0.02, 0.12), Vector3.ZERO, Vector3.ONE)
-	_part(chest, "strap", Vector3(0.09, 0.15, 0.085), Vector3(0.12, 0, 0.15), Vector3.ONE)
-	_part(chest, "strap", Vector3(-0.09, 0.15, 0.085), Vector3(0.12, 0, -0.15), Vector3.ONE)
-	_part(chest, "strap", Vector3(0, 0.12, -0.115), Vector3(0, 0, 0.6), Vector3.ONE)
-	_part(chest, "strap", Vector3(0, 0.12, -0.115), Vector3(0, 0, -0.6), Vector3.ONE)
+	var pre := prefix(sk)
+	for id in GEAR:
+		var path: String = ROOT + "character/gear/" + id + ".glb"
+		if not ResourceLoader.exists(path):
+			continue
+		if not _gear_scenes.has(id):
+			_gear_scenes[id] = load(path)
+		var bi := sk.find_bone(pre + GEAR[id])
+		if bi < 0:
+			continue
+		var att := BoneAttachment3D.new()
+		att.bone_name = pre + GEAR[id]
+		sk.add_child(att)
+		var g: Node3D = (_gear_scenes[id] as PackedScene).instantiate()
+		# القطعة مصممة بإحداثيات الجسم، فنرجعها لإحداثيات العظمة بوضعية الراحة
+		g.transform = sk.get_bone_global_rest(bi).affine_inverse()
+		att.add_child(g)
 
-static func _part(parent: Node3D, id: String, pos: Vector3, rot: Vector3, scl: Vector3) -> void:
-	var mi := MeshInstance3D.new()
-	mi.mesh = _gear_meshes[id]
-	mi.position = pos
-	mi.rotation = rot
-	mi.scale = scl
-	parent.add_child(mi)

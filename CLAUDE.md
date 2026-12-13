@@ -35,7 +35,7 @@
 - الأسلحة: `private/packs/wpn/<id>.glb` + `points.json` (grip/fore/muzzle بحجم حقيقي) من `_packs/weapons/ironstorm` بالمكتبة. سلاح جديد: طبّعه بـBlender (`/home/claude/work/norm.py` + `export.py`)، وحدد النقاط بصورة مقاسة، وارسم النقاط فوگ الموديل للتأكد.
 - فرقة الآر بي جي: بندقية بالإيد والآر بي جي على الظهر (`Char.BACK_RPG/BACK_RIFLE`)، يبدّل لما الهدف آلية (`soldier._rpg_tick`). القاذف والرأس ملفين (`rpg7.glb` + `rpg7_rocket.glb`)، و`lift` بـpoints.json يرفعه للكتف (IK لليمين).
 - السكنات: أطلس Swat_0 (1024). سكنات المستخدم بـ`character/skins/` (golden, army, police, pmf, grey). `Char.skin_names[side]`. دليل الأماكن: ظهر الدرع = مكان SWAT، صدر الدرع حول فتحة الرقبة، علم الكتف أعلى قطعة الأكمام (تحت يسار الأطلس)، القطعة المقوّسة فوگ يسار = الخوذة.
-- داعش: جسم `Leonard.fbx` (ميكسامو، بادئة عظام mixamorig9_ → `Char.lib_for(prefix)` تنسخ الحركات بالبادئة، و`GunRig.sockets` لكل هيكل). صبغ بالقطع + لثام/شماغ/جعبة (`_gear`). صور Leonard مصغّرة 1024 بالمكتبة (Godot ما يكتب فوگها).
+- داعش: جسم `Leonard.fbx` (ميكسامو، بادئة عظام mixamorig9_ → `Char.lib_for(prefix)` تنسخ الحركات بالبادئة، و`GunRig.sockets` لكل هيكل). سكن المستخدم `skins/isis.png` (نفس ترتيب Leonard_0) + عدة Blender بـ`character/gear/{wrap,rig,belt}.glb` (سكربتها `gear_build.py` بالمكتبة، مربوطة بعظام Head/Spine2/Hips بـ`_gear`). صور Leonard مصغّرة 1024 بالمكتبة (Godot ما يكتب فوگها).
 - القرار: لا علم ولا شعار لداعش باللعبة.
 - الرشاش لسه ما عنده موديل حقيقي (فرق الرشاش تشيل بندقية). مرشحين: M60 (CC-BY، لازم ذكر المؤلف) وRPK.
 - فحص المسكة: `tools_local/poses.gd` (مو بالمستودع؛ يرسم كل حركة بجندي، `--stick` للعصا، `--side=1` للعدو، `--kind=rpg`).
