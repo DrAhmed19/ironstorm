@@ -627,7 +627,8 @@ func end_game(winner: int, why := "") -> void:
 
 # ---------------------------------------------------------------- معركة التجربة
 
-const TEST_MINE := [[0, Vector3(-7, 0, -4)], [1, Vector3(-8, 0, 2)], [3, Vector3(-10, 0, -7)]]
+## فرقنا بالتجربة: الحشد، الجيش، الذهبية (السكن ثالث عنصر)
+const TEST_MINE := [[0, Vector3(-7, 0, -4), "pmf"], [1, Vector3(-8, 0, 2), "army"], [3, Vector3(-10, 0, -7), "golden"]]
 const TEST_FOE := [[0, Vector3(7, 0, 6)], [2, Vector3(11, 0, 1)], [4, Vector3(14, 0, 9)]]
 
 func _test_setup() -> void:
@@ -638,7 +639,7 @@ func _test_setup() -> void:
 	cam_rig.position = cam_rig.t_pos
 	cam_rig.t_dist = 18.0
 	for t in TEST_MINE:
-		spawn_at(0, t[0], t[1] - Vector3(14, 0, 4), t[1])
+		spawn_at(0, t[0], t[1] - Vector3(14, 0, 4), t[1], t[2])
 	for t in TEST_FOE:
 		spawn_at(1, t[0], t[1] + Vector3(3, 0, 3), t[1])
 	ais.append(AIScript.new(self, 1, true))
@@ -655,10 +656,11 @@ func _test_tick(delta: float) -> void:
 		for t in list:
 			if not squads.any(func(q): return q.side == side and q.type == t[0]):
 				var far: Vector3 = t[1] * (1.6 if side == 1 else 1.3)
-				spawn_at(side, t[0], far, t[1])
+				spawn_at(side, t[0], far, t[1], t[2] if t.size() > 2 else "")
 
-func spawn_at(side: int, type: int, p: Vector3, dest: Vector3):
+func spawn_at(side: int, type: int, p: Vector3, dest: Vector3, skin := ""):
 	var sq = SquadScript.new(self, next_id, side, type)
+	sq.skin = skin
 	next_id += 1
 	var dir: Vector3 = (Vector3.ZERO - p).normalized()
 	var right := dir.cross(Vector3.UP)

@@ -348,7 +348,8 @@ static func body_for(side: int) -> String:
 	if side == 1 and INS_SWAT: return "swat"
 	return "insurgent" if side == 1 and ResourceLoader.exists(BODIES.insurgent) else "swat"
 
-static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
+static func make(team: Color, side: int, gun: Mesh, kind := "rifle", skin := "") -> Array:
+	var sk_name: String = skin if skin != "" else str(skin_names[side])
 	var body := body_for(side)
 	if not _bodies.has(body):
 		_bodies[body] = _scene if body == "swat" else load(BODIES["insurgent" if body == "ins2" else body])
@@ -373,7 +374,7 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle") -> Array:
 			mi.mesh = _puff_head(mi.mesh)
 			_turban(n.find_children("*", "Skeleton3D", true, false)[0], mi)
 		for s in mi.mesh.get_surface_count():
-			mi.set_surface_override_material(s, _tinted(mi.mesh.surface_get_material(s), team, side))
+			mi.set_surface_override_material(s, _tinted(mi.mesh.surface_get_material(s), team, side, sk_name))
 			if side == 1 and INS_SWAT and "head" in mi.name.to_lower() and _is_atlas(mi.mesh.surface_get_material(s)):
 				mi.set_surface_override_material(s, _hidden())
 	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
@@ -557,14 +558,15 @@ static var _shader: Shader
 const SKINS := "res://private/mixamo/character/skins/"
 static var skin_names := ["golden", "isis2"]
 
-static func _tinted(m: Material, team: Color, side: int) -> Material:
-	var key := "%d|%d|%s" % [side, m.get_instance_id(), skin_names[side]]
+static func _tinted(m: Material, team: Color, side: int, sk_name := "") -> Material:
+	if sk_name == "": sk_name = str(skin_names[side])
+	var key := "%d|%d|%s" % [side, m.get_instance_id(), sk_name]
 	if not _mats.has(key):
 		var base := m as BaseMaterial3D
 		if base == null or base.albedo_texture == null:
 			_mats[key] = m
 			return m
-		var sp := SKINS + str(skin_names[side]) + ".png"
+		var sp := SKINS + sk_name + ".png"
 		if base.albedo_texture.resource_path.get_file().begins_with("Swat_0") and ResourceLoader.exists(sp):
 			var nm := base.duplicate() as BaseMaterial3D
 			nm.albedo_texture = load(sp)
@@ -572,7 +574,7 @@ static func _tinted(m: Material, team: Color, side: int) -> Material:
 			_mats[key] = nm
 			return nm
 		# وجه مرسوم (لثام مثلاً): <اسم>_face.png بنفس ترتيب Swat_1
-		var fp := SKINS + str(skin_names[side]) + "_face.png"
+		var fp := SKINS + sk_name + "_face.png"
 		if base.albedo_texture.resource_path.get_file().begins_with("Swat_1") and ResourceLoader.exists(fp):
 			var fm := base.duplicate() as BaseMaterial3D
 			fm.albedo_texture = load(fp)

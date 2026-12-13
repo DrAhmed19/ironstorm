@@ -75,7 +75,7 @@ func setup(g, s) -> void:
 	if vehicle:
 		_build_vehicle(g, c)
 	elif Char.available():
-		var r: Array = Char.make(c, side, Kit.box(Vector3(0.07, 0.07, 0.75)), s.def.id if s.def.id in ["mg", "rpg"] else "rifle")
+		var r: Array = Char.make(c, side, Kit.box(Vector3(0.07, 0.07, 0.75)), s.def.id if s.def.id in ["mg", "rpg"] else "rifle", s.skin)
 		add_child(r[0])
 		anim = r[1]
 		rig = r.slice(2)

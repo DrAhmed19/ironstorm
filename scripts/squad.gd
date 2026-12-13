@@ -7,6 +7,8 @@ var game
 var id := 0
 var side := 0
 var type := 0
+## سكن الفرقة (golden/army/pmf/police…)، فارغ = سكن الطرف
+var skin := ""
 var def: Dictionary
 var members: Array = []
 var sup := 0.0
