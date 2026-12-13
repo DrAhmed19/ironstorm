@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 permissions:
   contents: write
@@ -77,6 +77,15 @@ jobs:
             echo 'export/android/debug_keystore_user = "androiddebugkey"'
             echo 'export/android/debug_keystore_pass = "android"'
           } > ~/.config/godot/editor_settings-4.4.tres
+      # نسخة المختبر: كل رفع على dev يطلع تطبيق منفصل (مختبر العاصفة) ينزل جنب اللعبة الأصلية وما يتحدث لوحده
+      - name: Lab flavour
+        if: github.ref_name == 'dev'
+        run: |
+          sed -i 's/^package\/unique_name=.*/package\/unique_name="com.drahmed.ironstorm.lab"/; s/^package\/name=.*/package\/name="مختبر العاصفة"/' export_presets.cfg
+          sed -i 's/^custom_features=""/custom_features="lab"/' export_presets.cfg
+          v=$(grep '^config/version' project.godot | cut -d'"' -f2)
+          sed -i "s/^config\/version=.*/config\/version=\"$v-lab.${{ github.run_number }}\"/" project.godot
+          grep -n "unique_name\|custom_features\|package/name" export_presets.cfg
       - name: Version
         id: v
         run: echo "ver=$(grep '^config/version' project.godot | cut -d'"' -f2)" >> $GITHUB_OUTPUT
@@ -92,8 +101,26 @@ jobs:
           ls -la build
           test -f build/ironstorm.apk
       - name: Notes
+        if: github.ref_name == 'main'
         run: awk '/^## ${{ steps.v.outputs.ver }}/{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
+      - name: Lab notes
+        if: github.ref_name == 'dev'
+        run: git log -1 --format='%B' > notes.md
+      - name: Lab tag
+        if: github.ref_name == 'dev'
+        run: git tag -f lab && git push -f origin lab
       - uses: softprops/action-gh-release@v2
+        if: github.ref_name == 'dev'
+        with:
+          tag_name: lab
+          name: مختبر العاصفة (آخر شغل على dev)
+          prerelease: true
+          body_path: notes.md
+          files: |
+            build/ironstorm.apk
+            build/ironstorm.exe
+      - uses: softprops/action-gh-release@v2
+        if: github.ref_name == 'main'
         with:
           tag_name: v${{ steps.v.outputs.ver }}
           name: عاصفة الحديد ${{ steps.v.outputs.ver }}
