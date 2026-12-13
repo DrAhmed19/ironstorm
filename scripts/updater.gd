@@ -38,9 +38,6 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 10
 	visible = false
-	# نسخة المختبر تنزل يدوي من صفحة lab، فما تفحص التحديثات
-	if OS.has_feature("lab"):
-		return
 	check = HTTPRequest.new()
 	check.timeout = 15.0
 	add_child(check)
