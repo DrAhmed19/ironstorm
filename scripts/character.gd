@@ -379,7 +379,9 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle", skin := "")
 				mi.set_surface_override_material(s, _hidden())
 	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
 	# الرشاش: RPK (نفس جسم الـAK بسبطانة أطول ودرم وحامل مطوي). البقية: M4 للعراقيين وAK لداعش
-	var wid := "m4" if side == 0 else "ak47"
+	var wid: String = str(RIFLE_OF.get(sk_name, "m4")) if side == 0 else "ak47"
+	if not weapon_ok(wid):
+		wid = "m4" if side == 0 else "ak47"
 	if kind == "mg" and weapon_ok("rpk"):
 		wid = "rpk"
 	if weapon_ok(wid):
@@ -388,6 +390,7 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle", skin := "")
 		var g := _weapon_node(wid)
 		if stick_only:
 			w = {"fore": Vector3(0, 0.04, -0.30), "muzzle": Vector3(0, 0, -0.54), "lift": Vector3.ZERO}
+		_apply_look(g, sk_name)
 		sk.add_child(g)
 		GunRig.calibrate(sk, lib_for(pre).get_animation("fire"))
 		var rig = GunRig.new()
@@ -405,6 +408,7 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle", skin := "")
 				head = (load(WPN + "rpg7_rocket.glb") as PackedScene).instantiate()
 				head.transform = rw.align
 				rn.add_child(head)
+			_apply_look(rn, sk_name)
 			sk.add_child(rn)
 			rig.back = rn
 			rig.back_off = BACK_RPG
@@ -433,6 +437,42 @@ static var stick_only := false
 ## مكان السلاح على الظهر (بإحداثيات عظمة Spine2): مايل من الكتف للخصر
 static var BACK_RPG := Transform3D(Basis(Vector3.FORWARD, deg_to_rad(35.0)) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.05, -0.05, -0.2))
 static var BACK_RIFLE := Transform3D(Basis(Vector3.FORWARD, deg_to_rad(-35.0)) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(-0.05, -0.15, -0.17))
+
+## بندقية كل قوة عراقية (داعش: AK). الرشاش RPK للكل، والآر بي جي للكل
+const RIFLE_OF := {"golden": "m4", "swat": "m4", "erd": "m4", "commando": "m4", "army": "m4",
+	"police": "ak47", "pmf": "ak47", "border": "ak47", "peshmerga": "aks"}
+## شكل السلاح لكل قوة: looks/<خامة>_<سكن>.jpg (ak يغطي ak47 و aks، rpk، m4، rpg). إذا ماكو ملف يبقى الأصلي
+static var _look_mats := {}
+
+static func _apply_look(node: Node, sk_name: String) -> void:
+	if stick_only or sk_name == "":
+		return
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		var m: MeshInstance3D = mi
+		if m.mesh == null:
+			continue
+		for s in m.mesh.get_surface_count():
+			var mat := m.get_active_material(s) as StandardMaterial3D
+			if mat == null:
+				continue
+			var nm := mat.resource_name.to_lower()
+			var t := ""
+			for k in ["rpk", "ak", "m4", "rpg"]:
+				if nm.begins_with(k):
+					t = k
+					break
+			if t == "":
+				continue
+			var key := "%s_%s" % [t, sk_name]
+			if not _look_mats.has(key):
+				var path := WPN + "looks/" + key + ".jpg"
+				_look_mats[key] = null
+				if ResourceLoader.exists(path):
+					var d := mat.duplicate() as StandardMaterial3D
+					d.albedo_texture = load(path)
+					_look_mats[key] = d
+			if _look_mats[key] != null:
+				m.set_surface_override_material(s, _look_mats[key])
 
 static func _weapon_node(id: String) -> Node3D:
 	var g := Node3D.new()

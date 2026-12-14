@@ -14,6 +14,7 @@ var pick := 0
 var throw_at := -1
 var force_flash := false
 var member := 0
+var dist := 6.5
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -27,6 +28,8 @@ func _ready() -> void:
 			t = float(a.substr(7))
 		elif a.begins_with("--throw="):
 			throw_at = int(a.substr(8))
+		elif a.begins_with("--dist="):
+			dist = float(a.substr(7))
 		elif a.begins_with("--member="):
 			member = int(a.substr(9))
 		elif a == "--flash":
@@ -53,7 +56,7 @@ func _process(delta: float) -> void:
 				k += 1
 	if who != null and is_instance_valid(who):
 		game.cam_rig.t_pos = who.position
-		game.cam_rig.t_dist = 6.5
+		game.cam_rig.t_dist = dist
 		game.cam_rig.t_yaw = deg_to_rad(-45.0 + 120.0 * (n % 3))
 	t -= delta
 	if t > 0.0:

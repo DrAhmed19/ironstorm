@@ -31,7 +31,7 @@ jobs:
               /_packs/weapons/machine-gun/MachineGun/MachineGun.fbx /_packs/sounds/ironstorm_cut/ /_packs/weapons/ironstorm/
             mkdir -p private/mixamo private/packs/{tank,jeep,guns,tex,sky,snd,snd2,weapons}
             cp $K/sounds/ironstorm_cut/*.ogg private/packs/snd2/
-            mkdir -p private/packs/wpn && cp $K/weapons/ironstorm/*.glb $K/weapons/ironstorm/points.json private/packs/wpn/
+            mkdir -p private/packs/wpn && cp $K/weapons/ironstorm/*.glb $K/weapons/ironstorm/points.json private/packs/wpn/ && cp -r $K/weapons/ironstorm/looks private/packs/wpn/
             cp $K/weapons/machine-gun/MachineGun/MachineGun.fbx private/packs/weapons/
             cp -r /tmp/lib/ironstorm/* private/mixamo/
             cp $K/quaternius_animatedtanks/FBX/Tank2.fbx private/packs/tank/
