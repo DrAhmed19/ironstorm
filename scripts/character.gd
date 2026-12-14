@@ -381,12 +381,14 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle", skin := "")
 	# الرشاش: RPK (نفس جسم الـAK بسبطانة أطول ودرم وحامل مطوي). البقية: M4 للعراقيين وAK لداعش
 	# سلاح كل جندي حسب قوته ودوره (Char.RIFLE_OF / MG_OF / SNIPER_OF)
 	var wid: String = str(RIFLE_OF.get(sk_name, "m4")) if side == 0 else ("m16" if randf() < 0.2 else "ak47")
+	if side == 0 and RIFLE_MIX.has(sk_name) and randf() < (mix_rate if mix_rate >= 0.0 else float(RIFLE_MIX[sk_name][1])):
+		wid = str(RIFLE_MIX[sk_name][0])
 	if kind == "mg":
 		wid = str(MG_OF.get(sk_name, "rpk"))
 	elif kind == "sniper":
 		wid = str(SNIPER_OF.get(sk_name, "svd"))
 	elif kind == "assault" and side == 0 and SHOTGUN_OF.has(sk_name) and randf() < shotgun_rate:
-		wid = "shotgun"
+		wid = "benelli"
 	if not weapon_ok(wid):
 		wid = "m4" if side == 0 else "ak47"
 	if weapon_ok(wid):
@@ -447,13 +449,16 @@ static var BACK_RPG := Transform3D(Basis(Vector3.FORWARD, deg_to_rad(35.0)) * Ba
 static var BACK_RIFLE := Transform3D(Basis(Vector3.FORWARD, deg_to_rad(-35.0)) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(-0.05, -0.15, -0.17))
 
 ## بندقية كل قوة عراقية (داعش: AK). الرشاش RPK للكل، والآر بي جي للكل
-const RIFLE_OF := {"golden": "m4", "swat": "m4", "erd": "m4", "commando": "m4", "army": "m16",
-	"police": "ak47", "pmf": "ak47", "border": "ak47", "peshmerga": "aks"}
+const RIFLE_OF := {"golden": "m4", "swat": "m4", "erd": "vhs2", "commando": "m4", "army": "m16",
+	"police": "ak47", "pmf": "ak47", "border": "ak47", "peshmerga": "g36"}
+## بندقية ثانية لقسم من جنود القوة: [السلاح، النسبة]
+const RIFLE_MIX := {"swat": ["mp5", 0.4], "police": ["vhs2", 0.3], "erd": ["m4", 0.3], "peshmerga": ["aks", 0.3]}
+static var mix_rate := -1.0
 ## الرشاش والقناصة والقاذف لكل قوة (داعش: rpk / svd / rpg7). PKM لسه ما عنده موديل
 const MG_OF := {"golden": "m249", "swat": "m249"}
 const SNIPER_OF := {"golden": "m24", "swat": "m24"}
 const AT_OF := {"golden": "at4", "swat": "at4"}
-## قوات تستخدم الشوزن (نص جنود فرقة الاقتحام)
+## قوات تستخدم الشوزن Benelli M4 (نص جنود فرقة الاقتحام)
 static var shotgun_rate := 0.5
 const SHOTGUN_OF := {"golden": 1, "swat": 1, "erd": 1, "police": 1}
 ## شكل السلاح لكل قوة: looks/<خامة>_<سكن>.jpg (ak يغطي ak47 و aks، rpk، m4، rpg). إذا ماكو ملف يبقى الأصلي
