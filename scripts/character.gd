@@ -378,7 +378,10 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle", skin := "")
 			if side == 1 and INS_SWAT and "head" in mi.name.to_lower() and _is_atlas(mi.mesh.surface_get_material(s)):
 				mi.set_surface_override_material(s, _hidden())
 	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
+	# الرشاش: RPK (نفس جسم الـAK بسبطانة أطول ودرم وحامل مطوي). البقية: M4 للعراقيين وAK لداعش
 	var wid := "m4" if side == 0 else "ak47"
+	if kind == "mg" and weapon_ok("rpk"):
+		wid = "rpk"
 	if weapon_ok(wid):
 		# الطريقة الجديدة: سلاح بحجمه الحقيقي ونقاطه، مثبّت بالإيد اليمنى، واليسرى بالـIK
 		var w: Dictionary = _wdefs[wid]

@@ -13,6 +13,7 @@ var pin_at := -1
 var pick := 0
 var throw_at := -1
 var force_flash := false
+var member := 0
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -26,6 +27,8 @@ func _ready() -> void:
 			t = float(a.substr(7))
 		elif a.begins_with("--throw="):
 			throw_at = int(a.substr(8))
+		elif a.begins_with("--member="):
+			member = int(a.substr(9))
 		elif a == "--flash":
 			force_flash = true
 		elif a.begins_with("--pin="):
@@ -45,7 +48,7 @@ func _process(delta: float) -> void:
 		for sq in game.squads:
 			if sq.side == follow_side and not sq.members.is_empty() and not sq.def.vehicle:
 				if k == pick:
-					who = sq.members[0]
+					who = sq.members[mini(member, sq.members.size() - 1)]
 					break
 				k += 1
 	if who != null and is_instance_valid(who):
