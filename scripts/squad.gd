@@ -9,6 +9,8 @@ var side := 0
 var type := 0
 ## سكن الفرقة (golden/army/pmf/police…)، فارغ = سكن الطرف
 var skin := ""
+## أدوار الجنود بالفرقة المختلطة (rifle/mg/rpg/assault)، فارغ = كلهم نفس نوع الفرقة
+var roles := []
 var def: Dictionary
 var members: Array = []
 var sup := 0.0

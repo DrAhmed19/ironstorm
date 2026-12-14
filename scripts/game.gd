@@ -382,7 +382,7 @@ func spawn_squad(side: int, type: int):
 	var dir: Vector3 = (Vector3.ZERO - hq_pos[side]).normalized()
 	var base: Vector3 = hq_pos[side] + dir * 9.0
 	var right := dir.cross(Vector3.UP)
-	var n: int = sq.def.men
+	var n: int = sq.roles.size() if sq.roles.size() > 0 else sq.def.men
 	for i in n:
 		add_soldier(sq, base + right * ((i - (n - 1) * 0.5) * 1.2))
 	squads.append(sq)
@@ -627,9 +627,12 @@ func end_game(winner: int, why := "") -> void:
 
 # ---------------------------------------------------------------- معركة التجربة
 
-## فرقنا بالتجربة: الحشد، الجيش، الذهبية (السكن ثالث عنصر)
-const TEST_MINE := [[0, Vector3(-7, 0, -4), "pmf"], [1, Vector3(-8, 0, 2), "army"], [3, Vector3(-10, 0, -7), "golden"]]
-const TEST_FOE := [[0, Vector3(7, 0, 6)], [2, Vector3(11, 0, 1)], [4, Vector3(14, 0, 9)]]
+## فرق التجربة: [نوع، مكان، سكن] — كل فرقة مختلطة بكل الأسلحة (TEST_ROLES). توزيع الأسلحة لكل قوة لاحقاً
+const TEST_ROLES := ["rifle", "mg", "rpg", "assault"]
+const TEST_MINE := [[0, Vector3(-6, 0, -8), "golden"], [0, Vector3(-6, 0, -2), "swat"], [0, Vector3(-6, 0, 4), "police"],
+	[0, Vector3(-9, 0, -5), "pmf"], [0, Vector3(-9, 0, 1), "army"], [0, Vector3(-9, 0, 7), "erd"],
+	[0, Vector3(-12, 0, -8), "commando"], [0, Vector3(-12, 0, -2), "peshmerga"], [0, Vector3(-12, 0, 4), "border"]]
+const TEST_FOE := [[0, Vector3(7, 0, 6), ""], [0, Vector3(11, 0, 1), ""], [4, Vector3(14, 0, 9), ""]]
 
 func _test_setup() -> void:
 	mp = [2000.0, 0.0]
@@ -639,7 +642,7 @@ func _test_setup() -> void:
 	cam_rig.position = cam_rig.t_pos
 	cam_rig.t_dist = 18.0
 	for t in TEST_MINE:
-		spawn_at(0, t[0], t[1] - Vector3(14, 0, 4), t[1], t[2])
+		spawn_at(0, t[0], t[1] - Vector3(6, 0, 0), t[1], t[2])
 	for t in TEST_FOE:
 		spawn_at(1, t[0], t[1] + Vector3(3, 0, 3), t[1])
 	ais.append(AIScript.new(self, 1, true))
@@ -654,17 +657,19 @@ func _test_tick(delta: float) -> void:
 	for side in 2:
 		var list: Array = TEST_MINE if side == 0 else TEST_FOE
 		for t in list:
-			if not squads.any(func(q): return q.side == side and q.type == t[0]):
+			if not squads.any(func(q): return q.side == side and q.type == t[0] and q.skin == t[2]):
 				var far: Vector3 = t[1] * (1.6 if side == 1 else 1.3)
-				spawn_at(side, t[0], far, t[1], t[2] if t.size() > 2 else "")
+				spawn_at(side, t[0], far, t[1], t[2])
 
 func spawn_at(side: int, type: int, p: Vector3, dest: Vector3, skin := ""):
 	var sq = SquadScript.new(self, next_id, side, type)
 	sq.skin = skin
+	if test and not D.SQUADS[type].vehicle:
+		sq.roles = TEST_ROLES.duplicate()
 	next_id += 1
 	var dir: Vector3 = (Vector3.ZERO - p).normalized()
 	var right := dir.cross(Vector3.UP)
-	var n: int = sq.def.men
+	var n: int = sq.roles.size() if sq.roles.size() > 0 else sq.def.men
 	for i in n:
 		var sp: Vector3 = snap(p + right * ((i - (n - 1) * 0.5) * 1.3))
 		sp.y = 0.0

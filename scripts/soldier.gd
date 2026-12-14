@@ -64,18 +64,27 @@ var no_armor_t := 0.0
 var swap_t := 0.0
 var reload_dur := 2.6
 var nade_t := 0.0
+## سلاح هذا الجندي (من D.SQUADS حسب دوره بالفرقة)
+var wd: Dictionary
+var role := "rifle"
 
 func setup(g, s) -> void:
 	game = g
 	sq = s
 	side = s.side
 	hp = s.def.hp
+	role = s.def.id
+	if s.roles.size() > 0:
+		role = s.roles[s.members.size() % s.roles.size()]
+	wd = s.def
+	for d in D.SQUADS:
+		if d.id == role: wd = d
 	var c: Color = g.col[side]
 	vehicle = s.def.vehicle
 	if vehicle:
 		_build_vehicle(g, c)
 	elif Char.available():
-		var r: Array = Char.make(c, side, Kit.box(Vector3(0.07, 0.07, 0.75)), s.def.id if s.def.id in ["mg", "rpg"] else "rifle", s.skin)
+		var r: Array = Char.make(c, side, Kit.box(Vector3(0.07, 0.07, 0.75)), role if role in ["mg", "rpg"] else "rifle", s.skin)
 		add_child(r[0])
 		anim = r[1]
 		rig = r.slice(2)
@@ -126,7 +135,7 @@ func setup(g, s) -> void:
 		flash_mi.position = tip
 	flash_mi.visible = false
 	fire_cd = randf()
-	mag = int(s.def.get("mag", 8))
+	mag = int(wd.get("mag", 8))
 
 ## همر: جسم، عجلات، ورشاش فوگ يدور لوحده.
 func _build_vehicle(g, c: Color) -> void:
@@ -249,10 +258,10 @@ func _build_man(g, c: Color, s) -> void:
 		head.height = 0.32
 		head.radial_segments = 10
 		head.rings = 5
-		var gun := Kit.box(Vector3(0.13, 0.13, 1.1) if s.def.id == "mg" else Vector3(0.08, 0.08, 0.8))
+		var gun := Kit.box(Vector3(0.13, 0.13, 1.1) if role == "mg" else Vector3(0.08, 0.08, 0.8))
 		parts = [[cap, Kit.at(Vector3(0, 0.85, 0)), c], [head, Kit.at(Vector3(0, 1.62, 0)), c.darkened(0.45)],
 			[gun, Kit.at(Vector3(0.18, 1.15, 0.4)), Color(0.08, 0.08, 0.08)]]
-		if s.def.id == "rpg":
+		if role == "rpg":
 			parts.append([Kit.cyl(0.08, 0.08, 1.0), Kit.at(Vector3(-0.15, 1.5, -0.1), Vector3(PI * 0.5, 0, 0)), Color(0.3, 0.35, 0.2)])
 	_mesh(Kit.merge(key, parts), Vector3.ZERO, null)
 
@@ -289,7 +298,7 @@ func _want_pose() -> String:
 		return "stand"
 	if sq.pinned() and not is_moving():
 		return "prone"
-	if (cover != null and not is_moving()) or sq.suppressed() or (sq.def.id == "mg" and still_t > 1.0):
+	if (cover != null and not is_moving()) or sq.suppressed() or (role == "mg" and still_t > 1.0):
 		return "crouch"
 	return "stand"
 
@@ -404,14 +413,14 @@ func _shot_anim() -> void:
 		return
 	var n: String = {"stand": "fire", "crouch": "cfire", "prone": "pfire"}[pose]
 	var sp := 1.0 if n == "fire" else (2.4 if n == "cfire" else 1.6)
-	if sq.def.id == "mg" and n == "cfire":
+	if role == "mg" and n == "cfire":
 		sp = 1.0
 	_play(n, sp, true, 0.08)
 
 func _start_reload() -> void:
 	reload_dur = D.RELOAD
 	reload_t = D.RELOAD
-	mag = int(sq.def.get("mag", 8))
+	mag = int(wd.get("mag", 8))
 	if visible:
 		game.fx.sound("reload", position, -10.0)
 
@@ -428,7 +437,7 @@ func _rpg_tick(delta: float, armored_t: bool) -> void:
 	var facing: bool = absf(angle_difference(rotation.y, atan2(tdv.x, tdv.z))) < 0.3
 	if rocket_t <= 0.0 and swap_t <= 0.0 and facing and not act_lock and not is_moving() and rocket_cd <= 0.0:
 		rocket_cd = 0.5
-		game.fire_rocket(self, target, sq.def.at)
+		game.fire_rocket(self, target, wd.at)
 		if rpg.head != null:
 			rpg.head.visible = false
 		rocket_t = D.RPG_RELOAD
@@ -487,14 +496,14 @@ func rocket_proj() -> Node3D:
 	return h
 
 func weapon() -> Dictionary:
-	return sq.def
+	return wd
 
 ## سلاح ضد الدروع (آر بي جي)، أو null
 func at_weapon():
-	return sq.def.get("at")
+	return wd.get("at")
 
 func reach() -> float:
-	return sq.def.reach + (3.0 if house != null else 0.0)
+	return wd.reach + (3.0 if house != null else 0.0)
 
 func own_rids() -> Array[RID]:
 	var r: Array[RID] = []
@@ -518,7 +527,7 @@ func muzzle() -> Vector3:
 func acc_mult() -> float:
 	var m := 1.0
 	if is_moving():
-		m *= 0.8 if sq.def.id == "assault" or vehicle else 0.5
+		m *= 0.8 if role == "assault" or vehicle else 0.5
 	if sq.pinned():
 		m *= 0.5
 	elif sq.suppressed():
@@ -622,8 +631,8 @@ func tick(delta: float) -> void:
 			_face(target.position - position, delta)
 		fire_cd -= delta
 		# الرشاش يحتاج ينصب قبل ما يرمي
-		var can := still_t >= 1.5 if sq.def.id == "mg" else true
-		var at = sq.def.get("at")
+		var can := still_t >= 1.5 if role == "mg" else true
+		var at = wd.get("at")
 		var armored_t: bool = game.armored(target)
 		rocket_cd -= delta
 		if rpg != null:
@@ -638,7 +647,7 @@ func tick(delta: float) -> void:
 		var facing: bool = vehicle or absf(angle_difference(rotation.y, atan2(tdv.x, tdv.z))) < 0.35
 		var free: bool = vehicle or (reload_t <= 0.0 and not act_lock and nade_at == null)
 		if not armored_t and can and fire_cd <= 0.0 and facing and free and arm == "rifle" and swap_t <= 0.0:
-			var cd: Vector2 = sq.def.cd
+			var cd: Vector2 = wd.cd
 			fire_cd = randf_range(cd.x, cd.y) * (1.6 if sq.pinned() else 1.0)
 			if engaged_t <= 0.0 and randf() < 0.25:
 				game.fx.sound("yell", position, -8.0)
@@ -658,7 +667,7 @@ func tick(delta: float) -> void:
 	if rpg != null:
 		_rpg_idle(delta)
 	# بدون هدف ومخزنه ناقص: يعبّي على راحته
-	if target == null and anim != null and reload_t <= 0.0 and mag < int(sq.def.get("mag", 8)) / 2 and not is_moving():
+	if target == null and anim != null and reload_t <= 0.0 and mag < int(wd.get("mag", 8)) / 2 and not is_moving():
 		_start_reload()
 	_animate(delta)
 	ring.visible = game.selected == sq

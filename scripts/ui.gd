@@ -1,4 +1,7 @@
 extends CanvasLayer
+
+## أسماء القوات حسب السكن
+const FACTION := {"golden": "الذهبية", "swat": "سوات", "police": "الاتحادية", "pmf": "الحشد", "army": "الجيش", "erd": "الرد السريع", "commando": "المغاوير", "peshmerga": "البيشمركة", "border": "الحدود"}
 ## الواجهة: الموارد، نقاط النصر، الإنتاج، البناء، بطاقات الفرق، الإيقاف، ونهاية المعركة.
 
 const D := preload("res://scripts/defs.gd")
@@ -294,7 +297,7 @@ func _update_cards() -> void:
 	for b in cards:
 		var sq = b.get_meta("sq")
 		var body: String = "آلية" if sq.def.vehicle else "●".repeat(sq.members.size())
-		b.text = "%s %d\n%s\n%s" % [sq.def.name, b.get_meta("n"), body, sq.state_text()]
+		b.text = "%s %d\n%s\n%s" % [FACTION.get(sq.skin, sq.def.name), b.get_meta("n"), body, sq.state_text()]
 		b.get_meta("hb").value = sq.health()
 		b.modulate = Color(1.0, 0.92, 0.45) if game.selected == sq else Color(1, 1, 1)
 
