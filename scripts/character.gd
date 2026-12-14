@@ -385,6 +385,8 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle", skin := "")
 		wid = str(MG_OF.get(sk_name, "rpk"))
 	elif kind == "sniper":
 		wid = str(SNIPER_OF.get(sk_name, "svd"))
+	elif kind == "assault" and side == 0 and SHOTGUN_OF.has(sk_name) and randf() < shotgun_rate:
+		wid = "shotgun"
 	if not weapon_ok(wid):
 		wid = "m4" if side == 0 else "ak47"
 	if weapon_ok(wid):
@@ -451,6 +453,9 @@ const RIFLE_OF := {"golden": "m4", "swat": "m4", "erd": "m4", "commando": "m4", 
 const MG_OF := {"golden": "m249", "swat": "m249"}
 const SNIPER_OF := {"golden": "m24", "swat": "m24"}
 const AT_OF := {"golden": "at4", "swat": "at4"}
+## قوات تستخدم الشوزن (نص جنود فرقة الاقتحام)
+static var shotgun_rate := 0.5
+const SHOTGUN_OF := {"golden": 1, "swat": 1, "erd": 1, "police": 1}
 ## شكل السلاح لكل قوة: looks/<خامة>_<سكن>.jpg (ak يغطي ak47 و aks، rpk، m4، rpg). إذا ماكو ملف يبقى الأصلي
 static var _look_mats := {}
 
