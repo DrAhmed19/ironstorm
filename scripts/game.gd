@@ -628,7 +628,7 @@ func end_game(winner: int, why := "") -> void:
 # ---------------------------------------------------------------- معركة التجربة
 
 ## فرق التجربة: [نوع، مكان، سكن] — كل فرقة مختلطة بكل الأسلحة (TEST_ROLES). توزيع الأسلحة لكل قوة لاحقاً
-const TEST_ROLES := ["rifle", "mg", "rpg", "assault"]
+const TEST_ROLES := ["rifle", "mg", "rpg", "assault", "sniper"]
 const TEST_MINE := [[0, Vector3(-6, 0, -8), "golden"], [0, Vector3(-6, 0, -2), "swat"], [0, Vector3(-6, 0, 4), "police"],
 	[0, Vector3(-9, 0, -5), "pmf"], [0, Vector3(-9, 0, 1), "army"], [0, Vector3(-9, 0, 7), "erd"],
 	[0, Vector3(-12, 0, -8), "commando"], [0, Vector3(-12, 0, -2), "peshmerga"], [0, Vector3(-12, 0, 4), "border"]]

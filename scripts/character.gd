@@ -379,11 +379,14 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle", skin := "")
 				mi.set_surface_override_material(s, _hidden())
 	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
 	# الرشاش: RPK (نفس جسم الـAK بسبطانة أطول ودرم وحامل مطوي). البقية: M4 للعراقيين وAK لداعش
-	var wid: String = str(RIFLE_OF.get(sk_name, "m4")) if side == 0 else "ak47"
+	# سلاح كل جندي حسب قوته ودوره (Char.RIFLE_OF / MG_OF / SNIPER_OF)
+	var wid: String = str(RIFLE_OF.get(sk_name, "m4")) if side == 0 else ("m16" if randf() < 0.2 else "ak47")
+	if kind == "mg":
+		wid = str(MG_OF.get(sk_name, "rpk"))
+	elif kind == "sniper":
+		wid = str(SNIPER_OF.get(sk_name, "svd"))
 	if not weapon_ok(wid):
 		wid = "m4" if side == 0 else "ak47"
-	if kind == "mg" and weapon_ok("rpk"):
-		wid = "rpk"
 	if weapon_ok(wid):
 		# الطريقة الجديدة: سلاح بحجمه الحقيقي ونقاطه، مثبّت بالإيد اليمنى، واليسرى بالـIK
 		var w: Dictionary = _wdefs[wid]
@@ -400,11 +403,14 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle", skin := "")
 		rig.body = n
 		# فرقة الآر بي جي: بندقية بالإيد، والآر بي جي وصاروخه على الظهر لحد ما تبين آلية
 		var extra = null
-		if kind == "rpg" and weapon_ok("rpg7"):
-			var rw: Dictionary = _wdefs["rpg7"]
-			var rn := _weapon_node("rpg7")
+		var lid: String = str(AT_OF.get(sk_name, "rpg7"))
+		if not weapon_ok(lid):
+			lid = "rpg7"
+		if kind == "rpg" and weapon_ok(lid):
+			var rw: Dictionary = _wdefs[lid]
+			var rn := _weapon_node(lid)
 			var head: Node3D = null
-			if ResourceLoader.exists(WPN + "rpg7_rocket.glb"):
+			if lid == "rpg7" and ResourceLoader.exists(WPN + "rpg7_rocket.glb"):
 				head = (load(WPN + "rpg7_rocket.glb") as PackedScene).instantiate()
 				head.transform = rw.align
 				rn.add_child(head)
@@ -439,8 +445,12 @@ static var BACK_RPG := Transform3D(Basis(Vector3.FORWARD, deg_to_rad(35.0)) * Ba
 static var BACK_RIFLE := Transform3D(Basis(Vector3.FORWARD, deg_to_rad(-35.0)) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(-0.05, -0.15, -0.17))
 
 ## بندقية كل قوة عراقية (داعش: AK). الرشاش RPK للكل، والآر بي جي للكل
-const RIFLE_OF := {"golden": "m4", "swat": "m4", "erd": "m4", "commando": "m4", "army": "m4",
+const RIFLE_OF := {"golden": "m4", "swat": "m4", "erd": "m4", "commando": "m4", "army": "m16",
 	"police": "ak47", "pmf": "ak47", "border": "ak47", "peshmerga": "aks"}
+## الرشاش والقناصة والقاذف لكل قوة (داعش: rpk / svd / rpg7). PKM لسه ما عنده موديل
+const MG_OF := {"golden": "m249", "swat": "m249"}
+const SNIPER_OF := {"golden": "m24", "swat": "m24"}
+const AT_OF := {"golden": "at4", "swat": "at4"}
 ## شكل السلاح لكل قوة: looks/<خامة>_<سكن>.jpg (ak يغطي ak47 و aks، rpk، m4، rpg). إذا ماكو ملف يبقى الأصلي
 static var _look_mats := {}
 
@@ -457,7 +467,7 @@ static func _apply_look(node: Node, sk_name: String) -> void:
 				continue
 			var nm := mat.resource_name.to_lower()
 			var t := ""
-			for k in ["rpk", "ak", "m4", "rpg"]:
+			for k in ["rpk", "ak", "m249", "m24", "m16", "m4", "svd", "at4", "rpg"]:
 				if nm.begins_with(k):
 					t = k
 					break

@@ -84,7 +84,7 @@ func setup(g, s) -> void:
 	if vehicle:
 		_build_vehicle(g, c)
 	elif Char.available():
-		var r: Array = Char.make(c, side, Kit.box(Vector3(0.07, 0.07, 0.75)), role if role in ["mg", "rpg"] else "rifle", s.skin)
+		var r: Array = Char.make(c, side, Kit.box(Vector3(0.07, 0.07, 0.75)), role if role in ["mg", "rpg", "sniper"] else "rifle", s.skin)
 		add_child(r[0])
 		anim = r[1]
 		rig = r.slice(2)
@@ -300,6 +300,8 @@ func _want_pose() -> String:
 		return "prone"
 	if (cover != null and not is_moving()) or sq.suppressed() or (role == "mg" and still_t > 1.0):
 		return "crouch"
+	if role == "sniper" and still_t > 1.0:
+		return "prone"
 	return "stand"
 
 func _gait(v: float) -> String:
@@ -631,7 +633,7 @@ func tick(delta: float) -> void:
 			_face(target.position - position, delta)
 		fire_cd -= delta
 		# الرشاش يحتاج ينصب قبل ما يرمي
-		var can := still_t >= 1.5 if role == "mg" else true
+		var can := still_t >= 1.5 if role in ["mg", "sniper"] else true
 		var at = wd.get("at")
 		var armored_t: bool = game.armored(target)
 		rocket_cd -= delta

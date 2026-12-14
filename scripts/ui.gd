@@ -150,12 +150,12 @@ func setup(g) -> void:
 		var d: Dictionary = D.SQUADS[i]
 		var b := _btn("", Vector2(108, 84), _produce.bind(i))
 		b.add_theme_font_size_override("font_size", 16)
-		# صفّين: المشاة فوگ، الضد دروع والآليات جوه
-		_at(b, Vector2(1, 1), Vector2(-124 - (2 - i % 3) * 114, -214 + (i / 3) * 92), Vector2(108, 84))
+		# صفّين من 4: المشاة فوگ، الآليات والقناص جوه
+		_at(b, Vector2(1, 1), Vector2(-124 - (3 - i % 4) * 114, -214 + (i / 4) * 92), Vector2(108, 84))
 		prod_btns.append(b)
 	prod_bar = _bar(Color(1, 0.85, 0.3))
 	prod_bar.max_value = D.PROD_TIME
-	_at(prod_bar, Vector2(1, 1), Vector2(-124 - 2 * 114, -24), Vector2(3 * 114 - 6, 10))
+	_at(prod_bar, Vector2(1, 1), Vector2(-124 - 3 * 114, -24), Vector2(4 * 114 - 6, 10))
 
 	nade_b = _btn("", Vector2(120, 84), _nade)
 	nade_b.add_theme_font_size_override("font_size", 19)

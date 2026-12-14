@@ -15,6 +15,7 @@ const SQUADS := [
 	{"id": "tank", "name": "دبابة", "cost": 280, "men": 1, "hp": 1600.0, "reach": 26.0, "acc": 0.45, "dmg": 10.0, "sup": 9.0, "cd": Vector2(0.25, 0.4), "speed": 4.5, "nade": false, "needs": "factory", "mun": 90, "vehicle": true,
 		"armor": {"bullet": 0.05, "blast": 0.3},
 		"at": {"reach": 34.0, "acc": 0.7, "dmg": 260.0, "cd": Vector2(4.0, 5.0), "vs_inf": true, "splash": 3.2, "splash_dmg": 85.0}},
+	{"id": "sniper", "mag": 5, "name": "قناص", "cost": 140, "men": 2, "hp": 85.0, "reach": 46.0, "acc": 0.85, "dmg": 75.0, "sup": 8.0, "cd": Vector2(2.8, 3.8), "speed": 3.3, "nade": false, "needs": "barracks", "mun": 20, "vehicle": false},
 ]
 
 const BUILD := {
