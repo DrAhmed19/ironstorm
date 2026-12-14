@@ -85,4 +85,19 @@ func _choose(mode: String) -> void:
 func _start(diff: int) -> void:
 	D.difficulty = diff
 	D.mode = pending
+	# غطاء تحميل فوري حتى ما يبين المنيو معلّق
+	var bg := ColorRect.new()
+	bg.color = Color(0.07, 0.07, 0.06)
+	bg.theme = load("res://scripts/ui.gd").make_theme()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var l := Label.new()
+	l.text = "جاري تجهيز المعركة…"
+	l.add_theme_font_size_override("font_size", 34)
+	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	bg.add_child(l)
+	var cl := CanvasLayer.new(); cl.layer = 100; cl.add_child(bg); add_child(cl)
+	await get_tree().process_frame
+	await get_tree().process_frame
 	get_tree().change_scene_to_file("res://scenes/main.tscn")

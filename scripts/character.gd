@@ -92,9 +92,7 @@ static func _strip_drift(a: Animation) -> void:
 		return
 
 ## نسخة من الجندي بلون الجيش، وسلاح بإيده اليمنى. يرجّع [المجسم، مشغّل الحركات].
-## أجسام الجنود: Swat للقوات العراقية، وLeonard (ملابس عادية بدون درع) لداعش
-const BODIES := {"swat": ROOT + "character/Swat.fbx", "insurgent": ROOT + "character/Leonard.fbx", "ins2": ROOT + "character/Insurgent_mesh.res"}
-static var _bodies := {}
+## كل الجنود (عراقيين وداعش) بجسم Swat
 
 ## بادئة أسماء العظام لهالهيكل (mixamorig_ أو mixamorig9_ ...)
 static func prefix(sk: Skeleton3D) -> String:
@@ -117,48 +115,8 @@ static func lib_for(pre: String) -> AnimationLibrary:
 		_libs[pre] = L
 	return _libs[pre]
 
-## جسم جديد (موديل المستخدم) مربوط بهيكل Leonard: نشيل لبس Leonard ونحط الموديل بداله
-static func _swap_body(sk: Skeleton3D) -> void:
-	for mi in sk.find_children("*", "MeshInstance3D", false, false):
-		mi.free()
-	var mi := MeshInstance3D.new(); mi.name = "Insurgent"
-	mi.mesh = load(BODIES.ins2); mi.skin = load(BODIES.ins2.replace("_mesh", "_skin"))
-	sk.add_child(mi); mi.skeleton = NodePath("..")
-
-## موديل Tripo الجديد: يتفعل لما يصير جاهز (0.18.1 رجع لشكل 0.18.0 بطلب المستخدم)
-const USE_INS2 := false
 ## داعش بجسم Swat (نفس قياسات الجيش) وسكن المستخدم grey
 const INS_SWAT := true
-
-## داعش بجسم Swat: الخوذة تنضغط على الراس حتى تصير مثل الشماغ الملفوف، والنظارة تختفي (بدون قطع جديدة)
-const WRAP_K := 0.88
-const WRAP_ON := false  # تجربة ضغط الخوذة: ما نجحت (الفرق صغير والنظارة ما انمسكت)
-static var _wrap_cache := {}
-static func _wrap_helmet(m: Mesh, sk: Skeleton3D) -> Mesh:
-	if _wrap_cache.has(m): return _wrap_cache[m]
-	var hb := sk.find_bone(prefix(sk) + "Head")
-	var c := sk.get_bone_global_rest(hb).origin + Vector3(0, 0.09, 0.0)
-	var am := ArrayMesh.new()
-	for si in m.get_surface_count():
-		var arr := m.surface_get_arrays(si)
-		var mat := m.surface_get_material(si) as BaseMaterial3D
-		var is_body := mat != null and mat.albedo_texture != null and mat.albedo_texture.resource_path.get_file().begins_with("Swat_0")
-		if is_body:
-			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-			var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
-			for i in vs.size():
-				if vs[i].y < c.y - 0.12 or (vs[i] - c).length() > 0.22:
-					continue
-				if uv[i].x < 0.1 and uv[i].y < 0.2:
-					vs[i] = c  # النظارة
-				else:
-					vs[i] = c + (vs[i] - c) * WRAP_K
-			arr[Mesh.ARRAY_VERTEX] = vs
-		var bs := m.surface_get_blend_shape_arrays(si) if m is ArrayMesh else []
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, m.surface_get_format(si) & ~Mesh.ARRAY_FORMAT_VERTEX & ~Mesh.ARRAY_FORMAT_NORMAL & ~Mesh.ARRAY_FORMAT_TEX_UV & ~Mesh.ARRAY_FORMAT_INDEX & ~Mesh.ARRAY_FORMAT_BONES & ~Mesh.ARRAY_FORMAT_WEIGHTS & ~Mesh.ARRAY_FORMAT_TANGENT & ~Mesh.ARRAY_FORMAT_COLOR & ~Mesh.ARRAY_FORMAT_TEX_UV2)
-		am.surface_set_material(si, m.surface_get_material(si))
-	_wrap_cache[m] = am
-	return am
 
 ## داعش: قطعة الخوذة والنظارة (سطح Swat_0 من Soldier_head) تنخفي، ويبقى الراس بخامة اللثام
 static var _hid: Material
@@ -343,31 +301,16 @@ static func _afghan(m: Mesh) -> Mesh:
 	_afg[m] = am
 	return am
 
-static func body_for(side: int) -> String:
-	if side == 1 and USE_INS2 and ResourceLoader.exists(BODIES.ins2): return "ins2"
-	if side == 1 and INS_SWAT: return "swat"
-	return "insurgent" if side == 1 and ResourceLoader.exists(BODIES.insurgent) else "swat"
 
 static func make(team: Color, side: int, gun: Mesh, kind := "rifle", skin := "") -> Array:
 	var sk_name: String = skin if skin != "" else str(skin_names[side])
-	var body := body_for(side)
-	if not _bodies.has(body):
-		_bodies[body] = _scene if body == "swat" else load(BODIES["insurgent" if body == "ins2" else body])
-	var n: Node3D = (_bodies[body] as PackedScene).instantiate()
+	var n: Node3D = _scene.instantiate()
 	# ميكسامو يسمّي عظام كل شخصية ببادئة مختلفة (mixamorig9_)، فنعطيها نسخة من الحركات بنفس البادئة
 	var sk0: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
-	if body == "ins2":
-		_swap_body(sk0)
 	var pre := prefix(sk0)
-	if body == "insurgent":
-		_dress_insurgent(n, sk0)
 	var ap: AnimationPlayer = n.find_children("*", "AnimationPlayer", true, false)[0]
 	ap.add_animation_library("s", lib_for(pre))
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		if body != "swat":
-			break
-		if side == 1 and INS_SWAT and WRAP_ON:
-			mi.mesh = _wrap_helmet(mi.mesh, n.find_children("*", "Skeleton3D", true, false)[0])
 		if side == 1 and INS_SWAT and "body" in mi.name.to_lower():
 			mi.mesh = _afghan(mi.mesh)
 		if side == 1 and INS_SWAT and "head" in mi.name.to_lower():
@@ -397,7 +340,6 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle", skin := "")
 		var g := _weapon_node(wid)
 		if stick_only:
 			w = {"fore": Vector3(0, 0.04, -0.30), "muzzle": Vector3(0, 0, -0.54), "lift": Vector3.ZERO}
-		_apply_look(g, sk_name)
 		sk.add_child(g)
 		GunRig.calibrate(sk, lib_for(pre).get_animation("fire"))
 		var rig = GunRig.new()
@@ -418,7 +360,6 @@ static func make(team: Color, side: int, gun: Mesh, kind := "rifle", skin := "")
 				head = (load(WPN + "rpg7_rocket.glb") as PackedScene).instantiate()
 				head.transform = rw.align
 				rn.add_child(head)
-			_apply_look(rn, sk_name)
 			sk.add_child(rn)
 			rig.back = rn
 			rig.back_off = BACK_RPG
@@ -461,39 +402,6 @@ const AT_OF := {"golden": "at4", "swat": "at4"}
 ## قوات تستخدم الشوزن Benelli M4 (نص جنود فرقة الاقتحام)
 static var shotgun_rate := 0.5
 const SHOTGUN_OF := {"golden": 1, "swat": 1, "erd": 1, "police": 1}
-## شكل السلاح لكل قوة: looks/<خامة>_<سكن>.jpg (ak يغطي ak47 و aks، rpk، m4، rpg). إذا ماكو ملف يبقى الأصلي
-static var _look_mats := {}
-
-static func _apply_look(node: Node, sk_name: String) -> void:
-	if stick_only or sk_name == "":
-		return
-	for mi in node.find_children("*", "MeshInstance3D", true, false):
-		var m: MeshInstance3D = mi
-		if m.mesh == null:
-			continue
-		for s in m.mesh.get_surface_count():
-			var mat := m.get_active_material(s) as StandardMaterial3D
-			if mat == null:
-				continue
-			var nm := mat.resource_name.to_lower()
-			var t := ""
-			for k in ["rpk", "ak", "m249", "m24", "m16", "m4", "svd", "at4", "rpg"]:
-				if nm.begins_with(k):
-					t = k
-					break
-			if t == "":
-				continue
-			var key := "%s_%s" % [t, sk_name]
-			if not _look_mats.has(key):
-				var path := WPN + "looks/" + key + ".jpg"
-				_look_mats[key] = null
-				if ResourceLoader.exists(path):
-					var d := mat.duplicate() as StandardMaterial3D
-					d.albedo_texture = load(path)
-					_look_mats[key] = d
-			if _look_mats[key] != null:
-				m.set_surface_override_material(s, _look_mats[key])
-
 static func _weapon_node(id: String) -> Node3D:
 	var g := Node3D.new()
 	g.name = "Gun_" + id
@@ -696,72 +604,4 @@ static func flash_mesh() -> Mesh:
 	st.set_material(m)
 	_flash = st.commit()
 	return _flash
-
-
-## داعش: قميص غامق، بنطرون زيتوني، بسطال غامق، لثام وشماغ على الراس، وجعبة قماش على الصدر
-const INS_TINT := {"Sweater": [Vector3(0.22, 0.22, 0.21), 0.9], "Collar": [Vector3(0.2, 0.2, 0.19), 0.9],
-	"Pants": [Vector3(0.42, 0.44, 0.33), 2.4], "Shoes": [Vector3(0.25, 0.22, 0.18), 0.8]}
-static var _ins_mats := {}
-## سكن داعش مرسوم (نفس ترتيب Leonard_0): إذا موجود يتبدل بدال الصبغ
-const INS_SKIN := "res://private/mixamo/character/skins/isis.png"
-static var ins_skin := INS_SKIN
-
-static func _dress_insurgent(n: Node3D, sk: Skeleton3D) -> void:
-	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		var key := ""
-		for k in INS_TINT:
-			if k in mi.name:
-				key = k
-		if "Hair" in mi.name or "Eyelashes" in mi.name:
-			mi.visible = false
-			continue
-		if ResourceLoader.exists(ins_skin):
-			if not _ins_mats.has("skin"):
-				var b0 := (mi.mesh.surface_get_material(0) as BaseMaterial3D).duplicate() as BaseMaterial3D
-				b0.albedo_texture = load(ins_skin)
-				_ins_mats["skin"] = b0
-			for s in mi.mesh.get_surface_count():
-				mi.set_surface_override_material(s, _ins_mats["skin"])
-			continue
-		if key == "":
-			continue
-		if not _ins_mats.has(key):
-			var base := mi.mesh.surface_get_material(0) as BaseMaterial3D
-			if _shader == null:
-				_shader = Shader.new()
-				_shader.code = UNIFORM
-			var sm := ShaderMaterial.new()
-			sm.shader = _shader
-			if base != null and base.albedo_texture != null:
-				sm.set_shader_parameter("tex", base.albedo_texture)
-			sm.set_shader_parameter("tint", INS_TINT[key][0] * 2.2)
-			sm.set_shader_parameter("bright", INS_TINT[key][1])
-			_ins_mats[key] = sm
-		for s in mi.mesh.get_surface_count():
-			mi.set_surface_override_material(s, _ins_mats[key])
-	_gear(sk)
-
-## العدة (مصممة بـBlender على جسم Leonard بوضعية الراحة): لثام وشماغ، جعبة صدر، وحزام.
-## كل قطعة تنربط بعظمتها، وتتحرك وياها.
-const GEAR := {"wrap": "Head", "rig": "Spine2", "belt": "Hips"}
-static var _gear_scenes := {}
-
-static func _gear(sk: Skeleton3D) -> void:
-	var pre := prefix(sk)
-	for id in GEAR:
-		var path: String = ROOT + "character/gear/" + id + ".glb"
-		if not ResourceLoader.exists(path):
-			continue
-		if not _gear_scenes.has(id):
-			_gear_scenes[id] = load(path)
-		var bi := sk.find_bone(pre + GEAR[id])
-		if bi < 0:
-			continue
-		var att := BoneAttachment3D.new()
-		att.bone_name = pre + GEAR[id]
-		sk.add_child(att)
-		var g: Node3D = (_gear_scenes[id] as PackedScene).instantiate()
-		# القطعة مصممة بإحداثيات الجسم، فنرجعها لإحداثيات العظمة بوضعية الراحة
-		g.transform = sk.get_bone_global_rest(bi).affine_inverse()
-		att.add_child(g)
 

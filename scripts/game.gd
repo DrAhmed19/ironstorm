@@ -71,6 +71,7 @@ func smat(c: Color, unshaded := false) -> StandardMaterial3D:
 func _ready() -> void:
 	demo = "--demo" in OS.get_cmdline_user_args()
 	test = D.mode == "test" and not demo
+	_cover()
 	if demo:
 		seed(7)
 	else:
@@ -106,11 +107,11 @@ func _ready() -> void:
 	if mission != null:
 		ais.append(AIScript.new(self, 1, true))
 		mission.start()
-		ready_ok = true
+		_finish()
 		return
 	if test:
 		_test_setup()
-		ready_ok = true
+		_finish()
 		return
 	for s in 2:
 		spawn_squad(s, 0)
@@ -118,7 +119,39 @@ func _ready() -> void:
 	ais.append(AIScript.new(self, 1))
 	if demo:
 		ais.append(AIScript.new(self, 0))
+	_finish()
+
+## شاشة تحميل تغطي الخريطة لحد ما تجهز الأرض والجنود (بدونها تبين البيوت بدون أرض وتعلّق)
+var _cover_layer: CanvasLayer
+
+func _cover() -> void:
+	_cover_layer = CanvasLayer.new()
+	_cover_layer.layer = 100
+	var bg := ColorRect.new()
+	bg.color = Color(0.07, 0.07, 0.06)
+	bg.theme = UIScript.make_theme()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	_cover_layer.add_child(bg)
+	var l := Label.new()
+	l.text = "جاري تجهيز المعركة…"
+	l.add_theme_font_size_override("font_size", 34)
+	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	bg.add_child(l)
+	add_child(_cover_layer)
+
+func _finish() -> void:
 	ready_ok = true
+	# كم صورة ورا الكواليس حتى تتجهز الشيدرات ومجسمات الجنود، بعدين نشيل الغطاء
+	for i in 4:
+		await get_tree().process_frame
+	if _cover_layer != null:
+		var bg: ColorRect = _cover_layer.get_child(0)
+		var tw := create_tween()
+		tw.tween_property(bg, "modulate:a", 0.0, 0.35)
+		tw.tween_callback(_cover_layer.queue_free)
 
 func _env() -> void:
 	var we := WorldEnvironment.new()

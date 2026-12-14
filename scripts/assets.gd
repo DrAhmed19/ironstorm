@@ -12,7 +12,7 @@ const MG := P + "weapons/MachineGun.fbx"
 const RPG := P + "weapons/RocketLauncher.gltf"
 const GROUND := P + "tex/Ground054_1K-JPG_Color.jpg"
 const GROUND_N := P + "tex/Ground054_1K-JPG_NormalGL.jpg"
-const SKY := P + "sky/qwantani_noon_puresky.hdr"
+const SKY := P + "sky/qwantani_noon_puresky_1k.hdr"
 const SOUNDS := {
 	"shot": [P + "snd/shot_01.ogg", P + "snd/shot_02.ogg", P + "snd/shot_03.ogg"],
 	"cannon": [P + "snd/cannon_01.ogg", P + "snd/cannon_02.ogg"],
