@@ -27,6 +27,20 @@ var ra := -1
 var rf := -1
 var rm := -1
 var sp := -1
+## عظام الأصابع: [إبهام، سبابة، وسطى، بنصر، خنصر] × 3 مفاصل، لكل إيد
+var fr := []
+var fl := []
+var rt := -1
+var lt := -1
+## انحناء المفاصل (درجات). اليمنى: السبابة على الزناد والباقي ملفوف على المقبض. اليسرى: ملفوفة على الواقية
+const CURL_R := [[5, 25, 20], [18, 30, 18], [70, 85, 55], [75, 85, 55], [75, 80, 50]]
+const CURL_L := [[10, 15, 10], [35, 45, 30], [45, 55, 35], [50, 60, 40], [55, 60, 40]]
+## كف اليسرى بإحداثيات السلاح: الكف لفوگ (يسند الواقية من تحت ومن جهة اليسار)، والأصابع تلف لليمين
+var palm_n := Vector3(0.45, 0.89, 0).normalized()
+var palm_f := Vector3(0.85, -0.43, -0.3).normalized()
+var palm_gap := 0.022
+var fingers_on := true
+const FINGER_DIST := 22.0
 ## رفع السلاح عن الإيد (الآر بي جي على الكتف): السلاح يرتفع، والإيد اليمنى تلحگه بالـIK
 var lift := Vector3.ZERO
 ## السلاح الثاني على الظهر (الآر بي جي لما يشيل بندقية، أو البندقية لما يشيل الآر بي جي)
@@ -51,6 +65,84 @@ func setup(sk: Skeleton3D, g: Node3D, fore_pt: Vector3) -> void:
 	rf = sk.find_bone(P + "RightForeArm")
 	rm = sk.find_bone(P + "RightHandMiddle1")
 	sp = sk.find_bone(P + "Spine2")
+	fr = _fingers(sk, P + "RightHand")
+	fl = _fingers(sk, P + "LeftHand")
+
+static func _fingers(sk: Skeleton3D, h: String) -> Array:
+	var out := []
+	for f in ["Thumb", "Index", "Middle", "Ring", "Pinky"]:
+		var ch := []
+		for i in [1, 2, 3]:
+			ch.append(sk.find_bone(h + f + str(i)))
+		out.append(ch)
+	return out
+
+## اتجاه الأصابع والكف (بإحداثيات الهيكل). اتجاه الكف نتعلمه مرة وحدة من لفة أصابع ميكسامو نفسها
+static var palm_local := {}
+func _hand_frame(sk: Skeleton3D, hand: int, chains: Array, left: bool) -> Array:
+	var hg: Transform3D = sk.get_bone_global_pose(hand)
+	var o: Vector3 = hg.origin
+	var m1: Vector3 = sk.get_bone_global_pose(chains[2][0]).origin
+	var f: Vector3 = (m1 - o).normalized()
+	var k := key + ("L" if left else "R")
+	if not palm_local.has(k):
+		# طرف الوسطى بالحركة مقابل لو كانت مفرودة: الفرق = اتجاه الكف
+		var tip: Vector3 = sk.get_bone_global_pose(chains[2][2]).origin
+		var d := tip - m1
+		var n0 := d - f * d.dot(f)
+		if n0.length() < 0.005:
+			var th: Vector3 = (sk.get_bone_global_pose(chains[0][0]).origin - o).normalized()
+			n0 = f.cross(th) * (-1.0 if left else 1.0)
+		palm_local[k] = hg.basis.inverse() * n0.normalized()
+	var n: Vector3 = (hg.basis * palm_local[k]).normalized()
+	n = (n - f * n.dot(f)).normalized()
+	return [f, n]
+
+## لف الأصابع نحو الكف: كل مفصل يدور حول محور (الأصابع × الكف)
+func _curl(sk: Skeleton3D, hand: int, chains: Array, left: bool, curl: Array, w: float) -> void:
+	if chains.is_empty() or chains[2][0] < 0:
+		return
+	_hand_frame(sk, hand, chains, left)
+	# نبدأ من أصابع مفرودة (حركة ميكسامو أصلاً بيها لفة)، حتى ما تنلف مرتين
+	for ch in chains:
+		for b in ch:
+			if b >= 0:
+				var rq := sk.get_bone_rest(b).basis.get_rotation_quaternion()
+				sk.set_bone_pose_rotation(b, sk.get_bone_pose_rotation(b).slerp(rq, w))
+	var fr0 := _hand_frame(sk, hand, chains, left)
+	var n: Vector3 = fr0[1]
+	for k in chains.size():
+		var ch: Array = chains[k]
+		for j in 3:
+			var b: int = ch[j]
+			if b < 0:
+				continue
+			var g: Transform3D = sk.get_bone_global_pose(b)
+			var nx: int = -1 if j == 2 else int(ch[j + 1])
+			var dir: Vector3
+			if nx >= 0:
+				dir = sk.get_bone_global_pose(nx).origin - g.origin
+			else:
+				dir = g.origin - sk.get_bone_global_pose(ch[j - 1]).origin
+			var ax := dir.cross(n)
+			if ax.length() < 0.0001:
+				continue
+			var ang := deg_to_rad(float(curl[k][j])) * w
+			sk.set_bone_global_pose(b, Transform3D(Basis(ax.normalized(), ang) * g.basis, g.origin))
+
+## تدوير كف اليسرى حتى يكون تحت الواقية والأصابع تلف عليها
+func _orient_left(sk: Skeleton3D, gt: Transform3D, w: float) -> void:
+	var fr0 := _hand_frame(sk, lh, fl, true)
+	var f: Vector3 = fr0[0]
+	var n: Vector3 = fr0[1]
+	var fd: Vector3 = (gt.basis * palm_f).normalized()
+	var nd: Vector3 = (gt.basis * palm_n).normalized()
+	var bc := Basis(f, n, f.cross(n).normalized()).orthonormalized()
+	var bd := Basis(fd, nd, fd.cross(nd).normalized()).orthonormalized()
+	var r := (bd * bc.inverse()).get_rotation_quaternion()
+	r = Quaternion().slerp(r, w)
+	var ha: Transform3D = sk.get_bone_global_pose(lh)
+	sk.set_bone_global_pose(lh, Transform3D(Basis(r) * ha.basis, ha.origin))
 
 func _process_modification() -> void:
 	var sk := get_skeleton()
@@ -84,8 +176,20 @@ func _process_modification() -> void:
 	gun.transform = t
 	var want := 1.0 if mode == 0 else 0.0
 	ik_w = move_toward(ik_w, want, 0.15)
+	# الأصابع بس للجنود القريبين من الكاميرا (البعيد ما تبين أصابعه، ونوفّر على الموبايل)
+	var near := fingers_on
+	if near:
+		var cam := sk.get_viewport().get_camera_3d()
+		near = cam == null or cam.global_position.distance_squared_to(sk.global_position) < FINGER_DIST * FINGER_DIST
 	if ik_w > 0.01:
-		_arm_ik(sk, la, lf, lh, lm, t * fore, ik_w)
+		if near:
+			_orient_left(sk, t, ik_w)
+			_arm_ik(sk, la, lf, lh, lm, t * fore - (t.basis * palm_n).normalized() * palm_gap, ik_w)
+			_curl(sk, lh, fl, true, CURL_L, ik_w)
+		else:
+			_arm_ik(sk, la, lf, lh, lm, t * fore, ik_w)
+	if near and mode != 2:
+		_curl(sk, rh, fr, false, CURL_R, 1.0)
 
 ## كف الإيد يوصل لنقطة: حل الذراع بعظمتين ويبقى الكوع بنفس اتجاهه
 func _arm_ik(sk: Skeleton3D, b_up: int, b_fo: int, b_ha: int, b_mid: int, palm_target: Vector3, w: float) -> void:
