@@ -33,14 +33,16 @@ var fl := []
 var rt := -1
 var lt := -1
 ## انحناء المفاصل (درجات). اليمنى: السبابة على الزناد والباقي ملفوف على المقبض. اليسرى: ملفوفة على الواقية
-const CURL_R := [[5, 25, 20], [18, 30, 18], [70, 85, 55], [75, 85, 55], [75, 80, 50]]
-const CURL_L := [[15, 10, 5], [30, 40, 25], [35, 45, 30], [40, 45, 30], [45, 45, 30]]
+const CURL_R := [[5, 25, 20], [4, 10, 6], [70, 85, 55], [75, 85, 55], [75, 80, 50]]
+const CURL_L := [[10, 15, 10], [45, 55, 40], [50, 60, 40], [55, 60, 40], [55, 60, 40]]
 ## كف اليسرى بإحداثيات السلاح: الكف لفوگ (يسند الواقية من تحت ومن جهة اليسار)، والأصابع تلف لليمين
 ## كف اليسرى بإحداثيات السلاح: يواجه السلاح من اليسار وشوية من تحت
-var palm_n := Vector3(0.8, 0.6, 0).normalized()
-var palm_gap := 0.022
+var palm_n := Vector3(0.25, 0.97, 0).normalized()
+var palm_gap := 0.018
 ## الكف يلزم الواقية من جنبها، مو من تحتها: نرفع الهدف عن نقطة الواقية
-var palm_up := 0.03
+var palm_up := 0.0
+## الكف شوية لگدام على الواقية (مثل الصور المرجعية)
+var palm_fwd := 0.03
 var fingers_on := true
 const FINGER_DIST := 22.0
 ## رفع السلاح عن الإيد (الآر بي جي على الكتف): السلاح يرتفع، والإيد اليمنى تلحگه بالـIK
@@ -132,17 +134,34 @@ func _curl(sk: Skeleton3D, hand: int, chains: Array, left: bool, curl: Array, w:
 			var ang := deg_to_rad(float(curl[k][j])) * w
 			sk.set_bone_global_pose(b, Transform3D(Basis(ax.normalized(), ang) * g.basis, g.origin))
 
-## تدوير كف اليسرى بأقل دورة: الكف يواجه السلاح من جهة اليسار (وشوية من تحت)، وباقي لفة الرسغ من الحركة نفسها
+## القاذفات (RPG-7 / AT4): المقبض الأمامي عمودي، فالكف يواجهه من الجنب مثل مسكة المسدس
+func _palm_dir() -> Vector3:
+	if gun != null and ("rpg" in String(gun.name) or "at4" in String(gun.name)):
+		return Vector3(1, 0, 0)
+	return palm_n
+
+## تدوير كف اليسرى لفوگ (تحت الواقية) مثل الحقيقي: الدورة الكبيرة على محور الساعد (نص بالساعد ونص بالرسغ)،
+## وبعدها تصحيح صغير. هيچ الرسغ ما ينعوج.
 func _orient_left(sk: Skeleton3D, gt: Transform3D, w: float) -> void:
-	var fr0 := _hand_frame(sk, lh, fl, true)
-	var n: Vector3 = fr0[1]
-	var nd: Vector3 = (gt.basis * palm_n).normalized()
-	if n.dot(nd) < -0.95:
+	if lf < 0:
 		return
-	var r := Quaternion(n, nd)
-	r = Quaternion().slerp(r, w)
+	var nd: Vector3 = (gt.basis * _palm_dir()).normalized()
+	var fa: Transform3D = sk.get_bone_global_pose(lf)
 	var ha: Transform3D = sk.get_bone_global_pose(lh)
-	sk.set_bone_global_pose(lh, Transform3D(Basis(r) * ha.basis, ha.origin))
+	var ax: Vector3 = (ha.origin - fa.origin).normalized()
+	var n: Vector3 = _hand_frame(sk, lh, fl, true)[1]
+	var np := (n - ax * n.dot(ax)).normalized()
+	var ndp := (nd - ax * nd.dot(ax)).normalized()
+	var ang := np.signed_angle_to(ndp, ax) * w
+	sk.set_bone_global_pose(lf, Transform3D(Basis(ax, ang * 0.5) * fa.basis, fa.origin))
+	ha = sk.get_bone_global_pose(lh)
+	sk.set_bone_global_pose(lh, Transform3D(Basis(ax, ang * 0.5) * ha.basis, ha.origin))
+	# تصحيح صغير باقي (ميلان الكف لگدام/ورا)
+	n = _hand_frame(sk, lh, fl, true)[1]
+	if n.dot(nd) > -0.5:
+		var r := Quaternion().slerp(Quaternion(n, nd), 0.6 * w)
+		ha = sk.get_bone_global_pose(lh)
+		sk.set_bone_global_pose(lh, Transform3D(Basis(r) * ha.basis, ha.origin))
 
 func _process_modification() -> void:
 	var sk := get_skeleton()
@@ -184,7 +203,7 @@ func _process_modification() -> void:
 	if ik_w > 0.01:
 		if near:
 			_orient_left(sk, t, ik_w)
-			_arm_ik(sk, la, lf, lh, lm, t * (fore + Vector3(0, palm_up, 0)) - (t.basis * palm_n).normalized() * palm_gap, ik_w)
+			_arm_ik(sk, la, lf, lh, lm, t * (fore + Vector3(0, palm_up, -palm_fwd)) - (t.basis * _palm_dir()).normalized() * palm_gap, ik_w)
 			_curl(sk, lh, fl, true, CURL_L, ik_w)
 		else:
 			_arm_ik(sk, la, lf, lh, lm, t * fore, ik_w)
