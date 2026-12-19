@@ -411,6 +411,8 @@ static func _weapon_node(id: String) -> Node3D:
 	var model: Node3D = (load(WPN + id + ".glb") as PackedScene).instantiate()
 	model.transform = _wdefs[id].align
 	g.add_child(model)
+	g.set_meta("butt", _wdefs[id].get("butt", Vector3.INF))
+	g.set_meta("wid", id)
 	return g
 
 static func _stick() -> Node3D:
@@ -449,7 +451,9 @@ static func weapon_ok(id: String) -> bool:
 	var mb := Basis.looking_at(f, Vector3.UP)
 	var to_canon := Transform3D(mb, gp).affine_inverse()
 	var lf: Array = d.get("lift", [0, 0, 0])
-	_wdefs[id] = {"align": to_canon, "fore": to_canon * fp, "muzzle": to_canon * mp, "lift": Vector3(lf[0], lf[1], lf[2])}
+	var bt: Array = d.get("butt", [])
+	var butt: Vector3 = to_canon * Vector3(bt[0], bt[1], bt[2]) if bt.size() == 3 else Vector3.INF
+	_wdefs[id] = {"align": to_canon, "fore": to_canon * fp, "muzzle": to_canon * mp, "lift": Vector3(lf[0], lf[1], lf[2]), "butt": butt}
 	return true
 
 ## فوهة السلاح بإحداثيات السلاح: أبعد نقطة لگدام (-Z) من كل مجسماته.

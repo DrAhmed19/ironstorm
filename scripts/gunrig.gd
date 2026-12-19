@@ -45,13 +45,27 @@ var palm_across := Vector3(0.6, 0, -0.8).normalized()
 ## الكف يلزم الواقية من جنبها، مو من تحتها: نرفع الهدف عن نقطة الواقية
 var palm_up := 0.0
 ## الكف شوية لگدام على الواقية (مثل الصور المرجعية)
-var palm_fwd := 0.03
+var palm_fwd := -0.035
 ## الكف (عَقِب الإيد) على الزاوية التحتانية اليسرى، والأصابع تعبر من تحت وتصعد من اليمين
 var palm_side := -0.004
 var fingers_on := true
 const FINGER_DIST := 22.0
 ## رفع السلاح عن الإيد (الآر بي جي على الكتف): السلاح يرتفع، والإيد اليمنى تلحگه بالـIK
 var lift := Vector3.ZERO
+## الأخمص (إحداثيات السلاح) — يستقر بجيب الكتف اليمين وقت التصويب
+var butt := Vector3.INF
+var wid := ""
+## جيب الكتف: من مفصل الكتف اليمين، لداخل الصدر / لگدام / لجوه (متر)
+var pocket_in := 0.04
+var pocket_fwd := 0.09
+var pocket_down := 0.04
+var ra_b := -1
+var dbg_pocket := Vector3.ZERO
+var dbg_butt := Vector3.ZERO
+var la_b := -1
+var neck_b := -1
+## تعديل نقطة الكف لكل سلاح (يمين/فوگ/لگدام بإحداثيات السلاح)
+const PALM_ADJ := {"vhs2": Vector3(0, -0.012, 0), "mp5": Vector3(0, 0, -0.02), "benelli": Vector3(0, -0.005, 0)}
 ## السلاح الثاني على الظهر (الآر بي جي لما يشيل بندقية، أو البندقية لما يشيل الآر بي جي)
 var back: Node3D
 var back_off := Transform3D()
@@ -74,6 +88,8 @@ func setup(sk: Skeleton3D, g: Node3D, fore_pt: Vector3) -> void:
 	rf = sk.find_bone(P + "RightForeArm")
 	rm = sk.find_bone(P + "RightHandMiddle1")
 	sp = sk.find_bone(P + "Spine2")
+	neck_b = sk.find_bone(P + "Neck")
+	_read_gun()
 	fr = _fingers(sk, P + "RightHand")
 	fl = _fingers(sk, P + "LeftHand")
 
@@ -207,6 +223,25 @@ func _process_modification() -> void:
 	if lift != Vector3.ZERO and mode != 2:
 		t = t * Transform3D(Basis(), lift)
 		_arm_ik(sk, ra, rf, rh, rm, t.origin, 1.0)
+	elif mode == 0 and butt != Vector3.INF and ra >= 0 and la >= 0 and neck_b >= 0:
+		# الأخمص بجيب الكتف: نزحزح السلاح (بدون ما نغيّر اتجاهه) والإيد اليمنى تلحگه بالـIK
+		var sh: Vector3 = sk.get_bone_global_pose(ra).origin
+		var med: Vector3 = (sk.get_bone_global_pose(la).origin - sh).normalized()
+		var up: Vector3 = (sk.get_bone_global_pose(neck_b).origin - sk.get_bone_global_pose(sp).origin).normalized()
+		var fwd: Vector3 = med.cross(up).normalized()
+		if fwd.dot(-t.basis.z) < 0.0:
+			fwd = -fwd
+		var pocket: Vector3 = sh + med * pocket_in + fwd * pocket_fwd - up * pocket_down
+		var delta: Vector3 = (pocket - t * butt).limit_length(0.15)
+		dbg_pocket = pocket
+		dbg_butt = t * butt
+		if OS.has_environment("SEATOFF"):
+			delta = Vector3.ZERO
+		t.origin += delta
+		dbg_butt = t * butt
+		_arm_ik(sk, ra, rf, rh, rm, t.origin, 1.0)
+		if OS.has_environment("GRIPDBG"):
+			print("BUTTDBG ", wid, " delta ", delta.snapped(Vector3.ONE * 0.005), " gunframe ", (t.basis.inverse() * delta).snapped(Vector3.ONE * 0.005))
 	gun.transform = t
 	var want := 1.0 if mode == 0 else 0.0
 	ik_w = move_toward(ik_w, want, 0.15)
@@ -218,7 +253,7 @@ func _process_modification() -> void:
 	if ik_w > 0.01:
 		if near:
 			_orient_left(sk, t, ik_w)
-			_arm_ik(sk, la, lf, lh, lm, t * (fore + Vector3(palm_side, palm_up, -palm_fwd)) - (t.basis * _palm_dir()).normalized() * palm_gap, ik_w)
+			_arm_ik(sk, la, lf, lh, lm, t * (fore + Vector3(palm_side, palm_up, -palm_fwd) + PALM_ADJ.get(wid, Vector3.ZERO)) - (t.basis * _palm_dir()).normalized() * palm_gap, ik_w)
 			_curl(sk, lh, fl, true, CURL_L, ik_w)
 			if OS.has_environment("GRIPDBG"):
 				var gi := t.affine_inverse()
@@ -330,9 +365,17 @@ static func _pose_at(sk: Skeleton3D, anim: Animation, t: float) -> Array:
 	return g
 
 ## تبديل السلاح: اللي بالإيد يروح للظهر، واللي على الظهر ينزل للإيد
+func _read_gun() -> void:
+	butt = Vector3.INF
+	wid = ""
+	if gun != null:
+		butt = gun.get_meta("butt", Vector3.INF)
+		wid = str(gun.get_meta("wid", ""))
+
 func swap(new_gun: Node3D, new_fore: Vector3, new_lift: Vector3, new_back: Node3D, new_back_off: Transform3D) -> void:
 	gun = new_gun
 	fore = new_fore
 	lift = new_lift
+	_read_gun()
 	back = new_back
 	back_off = new_back_off
