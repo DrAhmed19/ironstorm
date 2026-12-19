@@ -50,6 +50,9 @@ var palm_fwd := -0.035
 var palm_side := -0.004
 var fingers_on := true
 const FINGER_DIST := 22.0
+## إيد جسم Swat (مع الكفوف) أكبر من الطبيعي: نصغّر الكف ونقصّر الأصابع شوية
+const HAND_S := 0.86
+const FINGER_S := 0.9
 ## رفع السلاح عن الإيد (الآر بي جي على الكتف): السلاح يرتفع، والإيد اليمنى تلحگه بالـIK
 var lift := Vector3.ZERO
 ## الأخمص (إحداثيات السلاح) — يستقر بجيب الكتف اليمين وقت التصويب
@@ -202,6 +205,7 @@ func _process_modification() -> void:
 		back.transform = sk.get_bone_global_pose(sp) * back_off
 	if gun == null or mode == 3 or not is_instance_valid(gun) or gun.get_parent() != sk:
 		return
+	_shrink_hands(sk)
 	var hand: Transform3D = sk.get_bone_global_pose(rh)
 	var t: Transform3D
 	if mode == 2:
@@ -365,6 +369,16 @@ static func _pose_at(sk: Skeleton3D, anim: Animation, t: float) -> Array:
 	return g
 
 ## تبديل السلاح: اللي بالإيد يروح للظهر، واللي على الظهر ينزل للإيد
+func _shrink_hands(sk: Skeleton3D) -> void:
+	for h in [rh, lh]:
+		if h >= 0:
+			sk.set_bone_pose_scale(h, Vector3.ONE * HAND_S)
+	for chains in [fr, fl]:
+		for k in range(1, chains.size()):
+			var b: int = chains[k][0]
+			if b >= 0:
+				sk.set_bone_pose_scale(b, Vector3.ONE * FINGER_S)
+
 func _read_gun() -> void:
 	butt = Vector3.INF
 	wid = ""
