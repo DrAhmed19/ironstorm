@@ -34,11 +34,13 @@ var rt := -1
 var lt := -1
 ## انحناء المفاصل (درجات). اليمنى: السبابة على الزناد والباقي ملفوف على المقبض. اليسرى: ملفوفة على الواقية
 const CURL_R := [[5, 25, 20], [18, 30, 18], [70, 85, 55], [75, 85, 55], [75, 80, 50]]
-const CURL_L := [[10, 15, 10], [35, 45, 30], [45, 55, 35], [50, 60, 40], [55, 60, 40]]
+const CURL_L := [[15, 10, 5], [30, 40, 25], [35, 45, 30], [40, 45, 30], [45, 45, 30]]
 ## كف اليسرى بإحداثيات السلاح: الكف لفوگ (يسند الواقية من تحت ومن جهة اليسار)، والأصابع تلف لليمين
-var palm_n := Vector3(0.45, 0.89, 0).normalized()
-var palm_f := Vector3(0.85, -0.43, -0.3).normalized()
+## كف اليسرى بإحداثيات السلاح: يواجه السلاح من اليسار وشوية من تحت
+var palm_n := Vector3(0.8, 0.6, 0).normalized()
 var palm_gap := 0.022
+## الكف يلزم الواقية من جنبها، مو من تحتها: نرفع الهدف عن نقطة الواقية
+var palm_up := 0.03
 var fingers_on := true
 const FINGER_DIST := 22.0
 ## رفع السلاح عن الإيد (الآر بي جي على الكتف): السلاح يرتفع، والإيد اليمنى تلحگه بالـIK
@@ -130,16 +132,14 @@ func _curl(sk: Skeleton3D, hand: int, chains: Array, left: bool, curl: Array, w:
 			var ang := deg_to_rad(float(curl[k][j])) * w
 			sk.set_bone_global_pose(b, Transform3D(Basis(ax.normalized(), ang) * g.basis, g.origin))
 
-## تدوير كف اليسرى حتى يكون تحت الواقية والأصابع تلف عليها
+## تدوير كف اليسرى بأقل دورة: الكف يواجه السلاح من جهة اليسار (وشوية من تحت)، وباقي لفة الرسغ من الحركة نفسها
 func _orient_left(sk: Skeleton3D, gt: Transform3D, w: float) -> void:
 	var fr0 := _hand_frame(sk, lh, fl, true)
-	var f: Vector3 = fr0[0]
 	var n: Vector3 = fr0[1]
-	var fd: Vector3 = (gt.basis * palm_f).normalized()
 	var nd: Vector3 = (gt.basis * palm_n).normalized()
-	var bc := Basis(f, n, f.cross(n).normalized()).orthonormalized()
-	var bd := Basis(fd, nd, fd.cross(nd).normalized()).orthonormalized()
-	var r := (bd * bc.inverse()).get_rotation_quaternion()
+	if n.dot(nd) < -0.95:
+		return
+	var r := Quaternion(n, nd)
 	r = Quaternion().slerp(r, w)
 	var ha: Transform3D = sk.get_bone_global_pose(lh)
 	sk.set_bone_global_pose(lh, Transform3D(Basis(r) * ha.basis, ha.origin))
@@ -184,7 +184,7 @@ func _process_modification() -> void:
 	if ik_w > 0.01:
 		if near:
 			_orient_left(sk, t, ik_w)
-			_arm_ik(sk, la, lf, lh, lm, t * fore - (t.basis * palm_n).normalized() * palm_gap, ik_w)
+			_arm_ik(sk, la, lf, lh, lm, t * (fore + Vector3(0, palm_up, 0)) - (t.basis * palm_n).normalized() * palm_gap, ik_w)
 			_curl(sk, lh, fl, true, CURL_L, ik_w)
 		else:
 			_arm_ik(sk, la, lf, lh, lm, t * fore, ik_w)
